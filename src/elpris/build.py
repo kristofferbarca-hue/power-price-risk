@@ -13,7 +13,7 @@ SWITCH = "2025-10-01"  # Elspotprices ends and DayAheadPrices begins
 
 
 def build() -> None:
-    """Fetch all prices and combine them into one hourly view."""
+    """Fetch prices and forecasts and combine them into hourly tables."""
     end = str(date.today() + timedelta(days=2))  # includes tomorrow, if published
 
     old = fetch_dataset("Elspotprices", START, SWITCH)
@@ -22,8 +22,11 @@ def build() -> None:
     new = fetch_dataset("DayAheadPrices", SWITCH, end)
     save(new, "DayAheadPrices", key=["TimeUTC", "PriceArea"])
 
-    run_script(SQL_DIR / "create_prices.sql")
+    forecasts = fetch_dataset("Forecasts_Hour", START, end)
+    save(forecasts, "Forecasts_Hour", key=["HourUTC", "PriceArea", "ForecastType"])
 
+    run_script(SQL_DIR / "create_prices.sql")
+    run_script(SQL_DIR / "create_features.sql")
 
 if __name__ == "__main__":
     build()
