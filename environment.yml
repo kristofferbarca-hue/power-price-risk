@@ -1,0 +1,16 @@
+name: elpris
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - pandas
+  - requests
+  - scikit-learn
+  - lightgbm
+  - matplotlib
+  - jupyterlab
+  - pytest
+  - ruff
+  - pip
+  - pip:
+      - -e .

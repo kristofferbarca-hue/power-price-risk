@@ -1,0 +1,17 @@
+# Data hentes med koden og skal ikke i Git
+data/*
+!data/.gitkeep
+
+# Private arbejdsnoter
+PLAN.md
+CLAUDE.md
+.claude/
+
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+.DS_Store
+.env
+.vscode/
