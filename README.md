@@ -1,20 +1,142 @@
 # Danish day-ahead power prices: forecasting and risk
 
-Work in progress.
+How well can tomorrow's Danish power prices be forecast before the auction closes at 12:00,
+and how much can a position lose when the forecast is wrong?
 
-Forecasts next-day electricity prices for Western and Eastern Denmark (DK1 and DK2)
-and measures the risk of a simple position with Value-at-Risk and Expected Shortfall.
+This project forecasts hourly day-ahead prices for Western and Eastern Denmark (DK1 and DK2).
+The forecast errors are then used to measure the risk of a 10 MW position with Value at Risk (VaR)
+and Expected Shortfall (ES).
+
+**Main results, October 2025 to November 2026**
+
+- Using only prices and the calendar, Ridge regression has a 10% lower error than yesterday's price in both areas.
+- With wind and solar forecasts, the error of LightGBM is 27% lower, but those forecasts are published after the auction.
+- VaR based on the forecast errors passes a Kupiec test at both 95% and 99%. A simple historical simulation fails at 99%.
+
+![Daily results and the 95% VaR limit](figures/var_backtest.png)
+
+## Data
 
 All data is public and comes from Energinet's [Energi Data Service](https://www.energidataservice.dk).
 
-## Setup
+| Dataset | Used for |
+|---|---|
+| `Elspotprices` | Hourly prices until 30 September 2025 |
+| `DayAheadPrices` | Quarter-hourly prices from 1 October 2025, averaged to hours |
+| `Forecasts_Hour` | Day-ahead forecasts of wind and solar power |
+
+The data starts on 1 January 2023 and is stored in SQLite. SQL combines it into one table with one row per hour and area.
+
+## Method
+
+**Models.** Ridge regression and LightGBM are each tested in two versions:
+
+- **Model A** uses the calendar and prices that are known before the auction. The risk measures are based on Ridge A.
+- **Model B** also uses Energinet's day-ahead forecasts of wind and solar power. They are published at 18:00, six hours
+  after the auction closes, so nobody could have traded on model B. It shows roughly what good weather data is worth.
+
+The baseline is the price in the same hour yesterday.
+
+**Walk-forward test.** The models are trained again every week on all earlier days and then forecast the next seven days.
+The test period is 426 days. Settings were chosen on January to September 2025, before the test period.
+
+**Risk.** The position buys 10 MW for every hour of the day in DK1 at the Ridge A forecast and sells at the spot price.
+VaR for each day is a quantile of the losses on the 365 days before it. The comparison is a simple historical simulation,
+which uses daily price changes instead of forecast errors. A Kupiec test checks whether the number of days
+with a loss above VaR fits the chosen level.
+
+## Results
+
+### Forecasts
+
+Mean absolute error in EUR/MWh, on the same hours for every model:
+
+| Model | Known before the auction | DK1 | DK2 |
+|---|---|---|---|
+| Yesterday's price | Yes | 32.7 | 34.8 |
+| Ridge A | Yes | 29.4 | 31.4 |
+| LightGBM A | Yes | 29.5 | 31.2 |
+| Ridge B | No | 27.0 | 29.4 |
+| LightGBM B | No | 24.0 | 25.4 |
+
+The models are weakest when prices are extreme. In DK1 hours above 200 EUR/MWh, Ridge A has an error of 64.5,
+which is worse than the 56.9 of yesterday's price.
+
+### VaR backtest
+
+| Method | Level | Average VaR, EUR | Expected days above VaR | Actual days | Kupiec p-value |
+|---|---|---|---|---|---|
+| Ridge A errors | 95% | 9,199 | 21.3 | 19 | 0.603 |
+| Ridge A errors | 99% | 14,640 | 4.3 | 6 | 0.425 |
+| Historical simulation | 95% | 12,175 | 21.3 | 27 | 0.223 |
+| Historical simulation | 99% | 17,725 | 4.3 | 11 | 0.006 |
+
+A p-value below 0.05 means that the number of days above VaR does not fit the level.
+
+### Risk at the end of the test period
+
+Based on the 365 days up to 30 November 2026:
+
+| Level | VaR, EUR per day | Expected Shortfall, EUR per day |
+|---|---|---|
+| 95% | 8,216 | 12,524 |
+| 99% | 15,580 | 17,672 |
+
+## Limitations
+
+- **The fixed price is not a market price.** Ridge A forecasts too low on average, so the buyer earns about 2,000 EUR per day
+  on paper. This is a model error and not a trading profit. It also explains part of the lower VaR.
+- **Few extreme days.** At 99%, only about four days above VaR are expected, so the Kupiec test is weak.
+  It also does not test whether the bad days come in clusters. Expected Shortfall is not backtested.
+- **Missing inputs.** The models do not use weather forecasts from before 12:00, demand forecasts, fuel and CO2 prices,
+  outages or grid capacity.
+- **Slow to adapt.** Prices rose sharply in November 2026, and in DK1 neither model A beat yesterday's price that month.
+
+## Run it
+
+### In the browser
+
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/kristofferbarca-hue/power-price-risk/blob/main/notebooks/run_project.ipynb)
+
+The button opens a notebook in Google Colab, which requires a Google account. Choose **Run all** to run every step,
+or run one step at a time. The notebook explains what each step does:
+
+1. Download the data and build the database
+2. Run the tests
+3. Compare the forecasts
+4. Measure the risk
+5. Test the risk measure and draw the figure
+
+### On your own computer
+
+Requires [conda](https://docs.conda.io). Run these commands from the project folder:
 
 ```bash
 conda env create -f environment.yml
 conda activate elpris
+python -m elpris.build
 pytest
 ```
 
-## Results
+`elpris.build` downloads the data and creates `data/elpris.db`. If the API asks it to wait, it waits and tries again.
 
-To be added once the first model has been tested against the baseline.
+Then reproduce the results:
+
+```bash
+python -m elpris.models
+python -m elpris.risk
+python -m elpris.backtest
+```
+
+`elpris.models` takes about two minutes. `elpris.backtest` also saves the figure. The test period is fixed,
+but the numbers can change slightly if Energinet corrects old data.
+
+## Structure
+
+| Path | Content |
+|---|---|
+| `src/elpris/` | Download, database, models, risk measures and backtest |
+| `sql/` | Tables for the models and checks of the data |
+| `notebooks/` | The whole project step by step with explanations |
+| `tests/` | Tests of data, risk measures and leakage from the future |
+| `figures/` | The figure above |
