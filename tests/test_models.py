@@ -2,25 +2,29 @@
 
 import numpy as np
 import pandas as pd
+import pytest
 
-from elpris.models import PRICES, walk_forward
+from elpris.models import MODELS, PRICES, walk_forward
 
 
-def test_forecasts_do_not_depend_on_future_prices():
+@pytest.mark.parametrize("name", ["ridge_a", "lightgbm_a"])
+def test_forecasts_do_not_depend_on_future_prices(name):
+    make_model, columns, groups = MODELS[name]
     rng = np.random.default_rng(seed=1)
-    days = pd.date_range("2025-01-01", "2025-03-01", inclusive="left")
+    days = pd.date_range("2025-01-01", "2025-06-01", inclusive="left")
     data = pd.DataFrame(rng.normal(80, 20, (len(days), len(PRICES))), columns=PRICES)
     data["hour_dk"] = days.strftime("%Y-%m-%dT12:00:00")
     data["area"] = "DK1"
     data["hour"] = 12
     data["weekday"] = days.day_of_week
-    data["month"] = 1
+    data["month"] = days.month
     data["price_eur"] = data["price_1d"] + rng.normal(0, 5, len(days))
-    before = walk_forward(data, PRICES, "2025-02-01", "2025-02-08")
+    before = walk_forward(data, make_model, columns, groups, "2025-05-01", "2025-05-08")
 
     # Change every price from the first forecast day. The forecasts must stay the same.
-    data.loc[data["hour_dk"] >= "2025-02-01", "price_eur"] = 9999.0
-    after = walk_forward(data, PRICES, "2025-02-01", "2025-02-08")
+    data.loc[data["hour_dk"] >= "2025-05-01", "price_eur"] = 9999.0
+    after = walk_forward(data, make_model, columns, groups, "2025-05-01", "2025-05-08")
 
     assert len(before) == 7
+    assert before.nunique() > 1
     pd.testing.assert_series_equal(before, after)

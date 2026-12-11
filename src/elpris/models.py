@@ -1,6 +1,7 @@
 """Walk-forward test of the models against the baseline: python -m elpris.models"""
 
 import pandas as pd
+from lightgbm import LGBMRegressor
 from sklearn.compose import make_column_transformer
 from sklearn.linear_model import Ridge
 from sklearn.pipeline import make_pipeline
@@ -13,22 +14,47 @@ CALENDAR = ["weekday", "month"]
 PRICES = ["price_1d", "price_2d", "price_7d", "mean_1d", "low_1d", "high_1d"]
 WEATHER = ["offshore", "onshore", "solar"]  # published after the auction, model B only
 
-MODELS = {"ridge_a": PRICES, "ridge_b": PRICES + WEATHER}
 
-
-def make_ridge(numbers: list[str]):
-    """Linear model with scaled numbers and one column per weekday and month."""
+def make_ridge():
+    """Linear model with one column per weekday and month, and all other columns scaled."""
     columns = make_column_transformer(
-        (StandardScaler(), numbers),
         (OneHotEncoder(handle_unknown="ignore"), CALENDAR),
+        remainder=StandardScaler(),
     )
     return make_pipeline(columns, Ridge(alpha=1))
 
 
-def walk_forward(data: pd.DataFrame, numbers: list[str], start: str, end: str) -> pd.Series:
+def make_lightgbm():
+    """Decision trees that minimise the absolute error, the same measure we report."""
+    return LGBMRegressor(
+        objective="mae",
+        n_estimators=400,
+        learning_rate=0.03,
+        num_leaves=31,
+        min_child_samples=50,
+        random_state=1,
+        n_jobs=1,
+        verbose=-1,
+    )
+
+
+# Ridge needs one model per hour. LightGBM learns the differences from the hour column.
+RIDGE_GROUPS = ["area", "hour"]
+TREE_GROUPS = ["area"]
+MODELS = {
+    "ridge_a": (make_ridge, CALENDAR + PRICES, RIDGE_GROUPS),
+    "ridge_b": (make_ridge, CALENDAR + PRICES + WEATHER, RIDGE_GROUPS),
+    "lightgbm_a": (make_lightgbm, ["hour"] + CALENDAR + PRICES, TREE_GROUPS),
+    "lightgbm_b": (make_lightgbm, ["hour"] + CALENDAR + PRICES + WEATHER, TREE_GROUPS),
+}
+
+
+def walk_forward(
+    data: pd.DataFrame, make_model, columns: list[str], groups: list[str], start: str, end: str
+) -> pd.Series:
     """Forecast each week with models trained only on the days before that week.
 
-    There is one model per area and hour, since prices behave differently over the day.
+    One model is trained for each combination of the group columns.
     """
     day = data["hour_dk"].str[:10]
     forecasts = []
@@ -36,13 +62,13 @@ def walk_forward(data: pd.DataFrame, numbers: list[str], start: str, end: str) -
     for week in pd.date_range(start, end, freq="7D", inclusive="left"):
         first = str(week.date())
         last = min(str((week + pd.Timedelta(days=7)).date()), end)
-        train = data[day < first]
-        test = data[(day >= first) & (day < last)]
+        train = data[day < first].groupby(groups)
+        test = data[(day >= first) & (day < last)].groupby(groups)
 
-        for key, rows in test.groupby(["area", "hour"]):
-            past = train[(train["area"] == key[0]) & (train["hour"] == key[1])]
-            model = make_ridge(numbers).fit(past[numbers + CALENDAR], past["price_eur"])
-            forecasts.append(pd.Series(model.predict(rows[numbers + CALENDAR]), rows.index))
+        for key, rows in test:
+            past = train.get_group(key)
+            model = make_model().fit(past[columns], past["price_eur"])
+            forecasts.append(pd.Series(model.predict(rows[columns]), rows.index))
 
     return pd.concat(forecasts)
 
@@ -53,10 +79,13 @@ if __name__ == "__main__":
 
     results = test[["hour_dk", "area", "price_eur"]].copy()
     results["yesterday"] = test["price_1d"]
-    for name, numbers in MODELS.items():
-        results[name] = walk_forward(data, numbers, TEST_START, TEST_END)
+    for name, (make_model, columns, groups) in MODELS.items():
+        print(f"Training {name}")
+        results[name] = walk_forward(data, make_model, columns, groups, TEST_START, TEST_END)
 
-    print(f"{len(results)} hours from {TEST_START} to {TEST_END}")
-    for name in ["yesterday", *MODELS]:
-        print(f"\nMAE for {name}, EUR/MWh")
-        print(mae_by_level(results, name).round(1).to_string())
+    names = ["yesterday", *MODELS]
+    print(f"\n{len(results)} hours from {TEST_START} to {TEST_END}")
+    for area in ["DK1", "DK2"]:
+        table = pd.DataFrame({name: mae_by_level(results, name)[area] for name in names})
+        print(f"\nMAE in {area}, EUR/MWh")
+        print(table.round(1).to_string())
