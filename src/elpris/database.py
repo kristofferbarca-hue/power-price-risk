@@ -6,8 +6,6 @@ from pathlib import Path
 
 import pandas as pd
 
-from elpris.fetch import fetch_dataset
-
 DB_PATH = Path(__file__).parents[2] / "data" / "elpris.db"
 
 
@@ -32,7 +30,7 @@ def query(sql: str, db_path: Path = DB_PATH) -> pd.DataFrame:
         return pd.read_sql_query(sql, conn)
 
 
-if __name__ == "__main__":
-    prices = fetch_dataset("DayAheadPrices", "2026-12-01", "2026-12-08")
-    save(prices, "DayAheadPrices", key=["TimeUTC", "PriceArea"])
-    print(query("SELECT PriceArea, COUNT(*) AS n FROM DayAheadPrices GROUP BY PriceArea"))
+def run_script(path: Path, db_path: Path = DB_PATH) -> None:
+    """Run all statements in a SQL file."""
+    with closing(sqlite3.connect(db_path)) as conn:
+        conn.executescript(path.read_text())

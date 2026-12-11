@@ -1,24 +1,26 @@
 """Fetch public data from Energi Data Service."""
 
+import time
+
 import pandas as pd
 import requests
 
 BASE_URL = "https://api.energidataservice.dk/dataset"
 
 
-def fetch_dataset(name: str, start: str, end: str) -> pd.DataFrame:
+def fetch_dataset(name: str, start: str, end: str, attempts: int = 3) -> pd.DataFrame:
     """Fetch one dataset from start (included) to end (excluded), as YYYY-MM-DD."""
-    response = requests.get(
-        f"{BASE_URL}/{name}",
-        params={"start": start, "end": end, "limit": 0},
-        timeout=60,
-    )
+    for _ in range(attempts):
+        response = requests.get(
+            f"{BASE_URL}/{name}",
+            params={"start": start, "end": end, "limit": 0},
+            timeout=60,
+        )
+        if response.status_code != 429:
+            break
+        wait = int(response.headers.get("Retry-After", 60)) + 1
+        print(f"Rate limit reached for {name}, waiting {wait} seconds")
+        time.sleep(wait)
+
     response.raise_for_status()
     return pd.DataFrame(response.json()["records"])
-
-
-if __name__ == "__main__":
-    prices = fetch_dataset("DayAheadPrices", "2026-12-01", "2026-12-08")
-    dk1 = prices[prices["PriceArea"] == "DK1"]
-    print(dk1.head())
-    print(f"{len(dk1)} rows for DK1")
