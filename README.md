@@ -193,6 +193,12 @@ Based on the 365 days up to 30 November 2026:
   are always available before 12:00, or whether the archive for 2024 and 2025 is exactly what was published then. The places were chosen by hand, and the forecasts are of wind speed and
   radiation, not of power production.
 - **Missing inputs.** The models do not use demand forecasts, fuel and CO2 prices or outages.
+- **Hourly forecasts in a quarter-hour market.** Since 1 October 2025 the day-ahead market sets a price for every
+  quarter of an hour, and the whole test period lies after that. The models forecast the average of the four quarters,
+  because the prices before October 2025 are hourly. Measured against the quarter-hour prices, the errors are 1-2 EUR/MWh
+  larger: 22.7 in DK1 and 24.1 in DK2 for model CW, and 28.8 and 30.3 for model C. Even a perfect hourly forecast would
+  miss the quarter-hour prices by 7.1 and 7.6. The risk measures are not affected: the position buys the same amount in
+  all four quarters at one price, so its result depends only on the hourly average.
 - **Slow to adapt.** Prices rose sharply in November 2026, and in DK1 neither model A beat yesterday's price that month.
 
 ## Run it
