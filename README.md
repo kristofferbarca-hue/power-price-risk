@@ -51,8 +51,7 @@ The data starts on 1 January 2023 and is stored in SQLite. SQL combines it into 
 - **Model CW** is model C plus Open-Meteo's forecasts of wind, solar radiation and temperature at 19 places in
   Denmark, northern Germany and southern Sweden. Each value is the forecast made 48 hours before the hour, so even
   for the last hour of the delivery day it comes from a model run that started at 18:00 UTC two days before and was
-  published hours before the auction. This was checked against single model runs. The archive starts in March 2024,
-  so only LightGBM is used.
+  published hours before the auction. The archive starts in March 2024, so only LightGBM is used.
 - **Model CB** is model C plus Energinet's weather forecasts. Like model B it could not have been traded on.
 - **Model B** also uses Energinet's day-ahead forecasts of wind and solar power. They are published at 18:00, six hours
   after the auction closes, so nobody could have traded on model B. It shows roughly what good weather data is worth.
@@ -103,6 +102,18 @@ of the test period, and a bootstrap over the days puts the gain at 5.4 to 7.5 EU
 It is also about 2 EUR/MWh better than the same model with Energinet's forecasts, although those are made later.
 With Danish places only, the Open-Meteo model was as good as Energinet's on the validation period,
 so the extra gain comes from the wind and sun in Germany and Sweden, which Energinet's Danish forecasts do not cover.
+
+Because the gain is so large, it was checked that the forecasts were really known before the auction:
+
+- **A day earlier still works.** With forecasts made 72 hours ahead instead of 48, model CW has an error of 22.4
+  in DK1 and 23.6 in DK2. That is 1.3 EUR/MWh worse than with 48 hours, but still 5.3 better than model C, and a
+  bootstrap over the days excludes zero for both differences. About 80% of the gain remains with forecasts
+  made a full day before they could have been needed, so the timing cannot explain it.
+- **The values come from runs at least 48 hours old.** For one week in December 2026 at three places, 94% of the
+  ECMWF values at its three-hour steps are identical to the latest run that started 48 hours or more before.
+  The hours in between are interpolated and do not match exactly. Older single runs are not available.
+- **Open-Meteo's best match is a mix.** At the places checked it uses ICON-EU in Germany and ECMWF in Denmark,
+  and it changed from ECMWF's 0.25° model to its 9 km model during the test period.
 
 The models are weakest when prices are extreme. In DK1 hours above 200 EUR/MWh, Ridge A has an error of 64.5,
 which is worse than the 56.9 of yesterday's price. Only model CW does better, with 54.7.
@@ -178,7 +189,8 @@ Based on the 365 days up to 30 November 2026:
 - **Flow-based data.** JAO only shows when a value was last changed. No value in the samples was changed after 12:00,
   but later corrections cannot be ruled out. The DK1-Germany border is not flow-based and only enters as an HVDC link.
 - **Weather data.** Open-Meteo's free API is for non-commercial use. Its best-match forecast combines several weather
-  models, and the mix can change over time. The places were chosen by hand, and the forecasts are of wind speed and
+  models, and the mix changed during the test period. It has not been tested live whether the forecasts for tomorrow
+  are always available before 12:00, or whether the archive for 2024 and 2025 is exactly what was published then. The places were chosen by hand, and the forecasts are of wind speed and
   radiation, not of power production.
 - **Missing inputs.** The models do not use demand forecasts, fuel and CO2 prices or outages.
 - **Slow to adapt.** Prices rose sharply in November 2026, and in DK1 neither model A beat yesterday's price that month.
