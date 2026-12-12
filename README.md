@@ -43,6 +43,8 @@ The data starts on 1 January 2023 and is stored in SQLite. SQL combines it into 
   SE4 and the HVDC links from Denmark. They are published around 09:30, before the auction, and describe where the grid
   will limit trade tomorrow. Only LightGBM is used, because it can handle the missing values before 30 October 2024
   and still learn from 2023 and 2024.
+- **Model CB** is model C plus the weather forecasts. It is the most accurate model, but like model B it could not
+  have been traded on.
 - **Model B** also uses Energinet's day-ahead forecasts of wind and solar power. They are published at 18:00, six hours
   after the auction closes, so nobody could have traded on model B. It shows roughly what good weather data is worth.
 
@@ -70,6 +72,7 @@ Mean absolute error in EUR/MWh, on the same hours for every model:
 | Ridge N | Yes | 28.1 | 30.3 |
 | LightGBM N | Yes | 28.9 | 30.5 |
 | LightGBM C | Yes | 27.6 | 29.0 |
+| LightGBM C + weather | No | 23.3 | 24.4 |
 | Ridge B | No | 27.0 | 29.4 |
 | LightGBM B | No | 24.0 | 25.4 |
 
@@ -82,6 +85,26 @@ the areas compete for the same grid capacity. Using the full flow-based domain i
 
 The models are weakest when prices are extreme. In DK1 hours above 200 EUR/MWh, Ridge A has an error of 64.5,
 which is worse than the 56.9 of yesterday's price.
+
+### Where the models fail
+
+![Error by month](figures/error_by_month.png)
+
+The errors are largest from September to November 2026, when prices rose sharply. The weather forecasts help in
+almost every month, but all models struggle when the price level changes.
+
+![Error by hour of the day](figures/error_by_hour.png)
+
+The errors are largest in the morning and evening peaks, when prices depend most on wind and demand.
+
+![Price and forecasts in one week](figures/forecast_week.png)
+
+The models follow the daily pattern but miss the price spikes, and they are slow to come down again when prices fall.
+
+![Feature importance of LightGBM C](figures/feature_importance.png)
+
+Yesterday's German price is the single most useful input in DK1, ahead of DK1's own price. Of the flow-based limits,
+SE3, SE4 and DK1 matter most.
 
 ### VaR backtest
 
@@ -150,9 +173,11 @@ Then reproduce the results:
 python -m elpris.models
 python -m elpris.risk
 python -m elpris.backtest
+python -m elpris.plots
 ```
 
-`elpris.models` takes about five minutes. `elpris.backtest` also saves the figure. The test period is fixed,
+`elpris.models` takes about eight minutes and saves all forecasts, which `elpris.plots` uses.
+`elpris.backtest` and `elpris.plots` save the figures. The test period is fixed,
 but the numbers can change slightly if Energinet corrects old data.
 
 ## Structure
@@ -163,4 +188,4 @@ but the numbers can change slightly if Energinet corrects old data.
 | `sql/` | Tables for the models and checks of the data |
 | `notebooks/` | The whole project step by step with explanations |
 | `tests/` | Tests of data, risk measures and leakage from the future |
-| `figures/` | The figure above |
+| `figures/` | The figures above |

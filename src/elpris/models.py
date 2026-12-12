@@ -8,11 +8,11 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 from elpris.baseline import TEST_END, TEST_START, mae_by_level
-from elpris.database import query
+from elpris.database import DB_PATH, query
 
 CALENDAR = ["weekday", "month"]
 PRICES = ["price_1d", "price_2d", "price_7d", "mean_1d", "low_1d", "high_1d"]
-WEATHER = ["offshore", "onshore", "solar"]  # published after the auction, model B only
+WEATHER = ["offshore", "onshore", "solar"]  # published after the auction, models B and CB only
 NEIGHBOURS = ["dk1_1d", "dk2_1d", "de_1d", "no2_1d", "se3_1d", "se4_1d"]  # yesterday, same hour
 FLOW_BASED = [
     f"{side}_{area}"
@@ -73,7 +73,14 @@ MODELS = {
         ["hour"] + CALENDAR + PRICES + NEIGHBOURS + FLOW_BASED,
         TREE_GROUPS,
     ),
+    # Model C plus the weather forecasts: the best model, but it could not have been traded on
+    "lightgbm_cb": (
+        make_lightgbm,
+        ["hour"] + CALENDAR + PRICES + NEIGHBOURS + FLOW_BASED + WEATHER,
+        TREE_GROUPS,
+    ),
 }
+FORECASTS_PATH = DB_PATH.parent / "forecasts.csv"  # used by the figures
 
 
 def walk_forward(
@@ -106,7 +113,7 @@ if __name__ == "__main__":
     data = query("SELECT * FROM features").dropna(subset=required)
     test = data[(data["hour_dk"] >= TEST_START) & (data["hour_dk"] < TEST_END)]
 
-    results = test[["hour_dk", "area", "price_eur"]].copy()
+    results = test[["hour_utc", "hour_dk", "area", "price_eur"]].copy()
     results["yesterday"] = test["price_1d"]
     for name, (make_model, columns, groups) in MODELS.items():
         print(f"Training {name}")
@@ -118,3 +125,6 @@ if __name__ == "__main__":
         table = pd.DataFrame({name: mae_by_level(results, name)[area] for name in names})
         print(f"\nMAE in {area}, EUR/MWh")
         print(table.round(1).to_string())
+
+    results.to_csv(FORECASTS_PATH, index=False)
+    print(f"\nSaved the forecasts in {FORECASTS_PATH.name}")
