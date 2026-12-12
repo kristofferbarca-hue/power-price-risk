@@ -1,6 +1,7 @@
 """Walk-forward test of the models against the baseline: python -m elpris.models"""
 
 import pandas as pd
+from joblib import Parallel, delayed
 from lightgbm import LGBMRegressor
 from sklearn.compose import make_column_transformer
 from sklearn.linear_model import Ridge
@@ -110,6 +111,14 @@ MODELS = {
 FORECASTS_PATH = DB_PATH.parent / "forecasts.csv"  # used by the figures
 
 
+def fit_and_predict(
+    make_model, columns: list[str], past: pd.DataFrame, rows: pd.DataFrame
+) -> pd.Series:
+    """Train one model on the past and forecast the rows."""
+    model = make_model().fit(past[columns], past["price_eur"])
+    return pd.Series(model.predict(rows[columns]), rows.index)
+
+
 def walk_forward(
     data: pd.DataFrame,
     make_model,
@@ -117,25 +126,30 @@ def walk_forward(
     groups: list[str],
     start: str,
     end: str,
+    n_jobs: int = -1,
 ) -> pd.Series:
     """Forecast each week with models trained only on the days before that week.
 
-    One model is trained for each combination of the group columns.
+    One model is trained for each combination of the group columns. The models do not depend on
+    each other, so they are trained in parallel on n_jobs cores (-1 means all). Each model uses one
+    core and a fixed seed, so the forecasts are the same whatever n_jobs is.
     """
     day = data["hour_dk"].str[:10]
-    forecasts = []
+    data = data[[*dict.fromkeys(groups + columns), "price_eur"]]
 
-    for week in pd.date_range(start, end, freq="7D", inclusive="left"):
-        first = str(week.date())
-        last = min(str((week + pd.Timedelta(days=7)).date()), end)
-        train = data[day < first].groupby(groups)
-        test = data[(day >= first) & (day < last)].groupby(groups)
+    def tasks():
+        # A generator, so only the tasks waiting for a free core are kept in memory
+        for week in pd.date_range(start, end, freq="7D", inclusive="left"):
+            first = str(week.date())
+            last = min(str((week + pd.Timedelta(days=7)).date()), end)
+            train = data[day < first].groupby(groups)
+            test = data[(day >= first) & (day < last)].groupby(groups)
+            for key, rows in test:
+                yield delayed(fit_and_predict)(
+                    make_model, columns, train.get_group(key), rows
+                )
 
-        for key, rows in test:
-            past = train.get_group(key)
-            model = make_model().fit(past[columns], past["price_eur"])
-            forecasts.append(pd.Series(model.predict(rows[columns]), rows.index))
-
+    forecasts = Parallel(n_jobs=n_jobs)(tasks())
     return pd.concat(forecasts)
 
 

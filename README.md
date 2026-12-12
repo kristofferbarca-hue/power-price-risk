@@ -223,7 +223,8 @@ python -m elpris.backtest
 python -m elpris.plots
 ```
 
-`elpris.models` takes about ten minutes and saves all forecasts, which `elpris.plots` uses.
+`elpris.models` trains the models in parallel on all cores. It takes about two minutes with ten cores and saves all
+forecasts, which `elpris.plots` uses. The number of cores does not change the results.
 `elpris.backtest` and `elpris.plots` save the figures. The test period is fixed,
 but the numbers can change slightly if Energinet corrects old data.
 

@@ -6,6 +6,7 @@ dependencies:
   - pandas
   - requests
   - scikit-learn
+  - joblib
   - scipy
   - lightgbm
   - matplotlib
