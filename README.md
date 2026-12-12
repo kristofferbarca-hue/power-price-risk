@@ -81,10 +81,29 @@ so the larger gain for Ridge in the test period should be read with care.
 They describe where the borders were congested yesterday, not where they will be tomorrow.
 The flow-based limits for the next day lower the error of LightGBM by another 4-5%. On the validation period, where
 model C was chosen, the gain was smaller: 0.5% in DK1 and 3% in DK2. The limits only show how far each area can trade on its own, not how
-the areas compete for the same grid capacity. Using the full flow-based domain is the next step.
+the areas compete for the same grid capacity. The experiment below tests the full flow-based domain.
 
 The models are weakest when prices are extreme. In DK1 hours above 200 EUR/MWh, Ridge A has an error of 64.5,
 which is worse than the 56.9 of yesterday's price.
+
+### Optional experiment: the full flow-based domain
+
+Model D adds 28 features computed directly from the PTDFs and RAMs of JAO's non-redundant constraints for the
+delivery day, which are published before the auction. For DK1 and DK2 they measure the largest export and import,
+the largest trade with each neighbouring area and HVDC link, how many constraints matter for each area, their
+smallest RAM, and how many constraints two areas share and so compete for.
+
+| Model | Validation DK1 | Validation DK2 | Test DK1 | Test DK2 |
+|---|---|---|---|---|
+| LightGBM C | 24.0 | 24.3 | 27.6 | 29.0 |
+| LightGBM D | 23.4 | 24.2 | 27.5 | 28.8 |
+
+Model D looked better on the validation period, but the gain did not hold in the test period. It is less than
+0.3 EUR/MWh, a bootstrap over the days includes zero, and model D is better in only half of the months.
+The domain features and the largest net positions seem to carry the same information: replacing the net positions
+with the domain features gives almost the same error. The domain says how much can be traded, not how much will be,
+and that depends on wind and demand. Because the first download takes about an hour and the gain is not clear,
+model D is not part of the main results.
 
 ### Where the models fail
 
@@ -134,8 +153,8 @@ Based on the 365 days up to 30 November 2026:
   It also does not test whether the bad days come in clusters. Expected Shortfall is not backtested.
 - **Flow-based data.** JAO only shows when a value was last changed. No value in the samples was changed after 12:00,
   but later corrections cannot be ruled out. The DK1-Germany border is not flow-based and only enters as an HVDC link.
-- **Missing inputs.** The models do not use weather forecasts from before 12:00, demand forecasts, fuel and CO2 prices,
-  outages or the full flow-based domain.
+- **Missing inputs.** The models do not use weather forecasts from before 12:00, demand forecasts, fuel and CO2 prices
+  or outages.
 - **Slow to adapt.** Prices rose sharply in November 2026, and in DK1 neither model A beat yesterday's price that month.
 
 ## Run it
@@ -181,6 +200,13 @@ python -m elpris.plots
 `elpris.models` takes about eight minutes and saves all forecasts, which `elpris.plots` uses.
 `elpris.backtest` and `elpris.plots` save the figures. The test period is fixed,
 but the numbers can change slightly if Energinet corrects old data.
+
+The experiment with the full flow-based domain is optional. The first run downloads about 75 MB from JAO, which
+takes about an hour:
+
+```bash
+python -m elpris.domain_experiment
+```
 
 ## Structure
 
