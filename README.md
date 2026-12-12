@@ -164,8 +164,10 @@ python -m elpris.build
 pytest
 ```
 
-`elpris.build` downloads the data and creates `data/elpris.db`. It takes about ten minutes, mostly because JAO only
-allows two days per request. If an API asks it to wait, it waits and tries again.
+`elpris.build` downloads the data and creates `data/elpris.db`. The first time takes about ten minutes, mostly because
+JAO only allows two days per request. After that it only fetches the days since the last run, plus two days in case
+they were corrected, which takes seconds. Delete `data/elpris.db` to download everything again.
+If an API asks it to wait, it waits and tries again.
 
 Then reproduce the results:
 

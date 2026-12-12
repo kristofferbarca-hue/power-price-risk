@@ -34,3 +34,14 @@ def run_script(path: Path, db_path: Path = DB_PATH) -> None:
     """Run all statements in a SQL file."""
     with closing(sqlite3.connect(db_path)) as conn:
         conn.executescript(path.read_text())
+
+
+def latest(table: str, column: str, db_path: Path = DB_PATH) -> str | None:
+    """The largest value in a column, or None if the table does not exist yet."""
+    with closing(sqlite3.connect(db_path)) as conn:
+        exists = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)
+        ).fetchone()
+        if exists is None:
+            return None
+        return conn.execute(f"SELECT MAX({column}) FROM {table}").fetchone()[0]

@@ -1,9 +1,9 @@
-"""Build the database from scratch: python -m elpris.build"""
+"""Build the database, or bring it up to date: python -m elpris.build"""
 
 from datetime import date, timedelta
 from pathlib import Path
 
-from elpris.database import query, run_script, save
+from elpris.database import DB_PATH, latest, query, run_script, save
 from elpris.fetch import fetch_dataset
 from elpris.jao import GO_LIVE, fetch_max_net_pos
 
@@ -11,26 +11,42 @@ SQL_DIR = Path(__file__).parents[2] / "sql"
 
 START = "2023-01-01"
 SWITCH = "2025-10-01"  # Elspotprices ends and DayAheadPrices begins
+OVERLAP_DAYS = 2  # fetch the last days again, in case they were incomplete or corrected
+
+
+def first_day_to_fetch(table: str, column: str, start: str, db_path: Path = DB_PATH) -> str:
+    """Start from the last stored day minus the overlap, or from start if there is no data yet."""
+    last = latest(table, column, db_path)
+    if last is None:
+        return start
+    first = date.fromisoformat(last[:10]) - timedelta(days=OVERLAP_DAYS)
+    return max(start, str(first))
 
 
 def build() -> None:
-    """Fetch prices and forecasts and combine them into hourly tables."""
+    """Fetch the days that are missing and combine everything into hourly tables."""
     end = str(date.today() + timedelta(days=2))  # includes tomorrow, if published
 
-    old = fetch_dataset("Elspotprices", START, SWITCH)
-    save(old, "Elspotprices", key=["HourUTC", "PriceArea"])
+    first = first_day_to_fetch("Elspotprices", "HourUTC", START)
+    if first < SWITCH:
+        old = fetch_dataset("Elspotprices", first, SWITCH)
+        save(old, "Elspotprices", key=["HourUTC", "PriceArea"])
 
-    new = fetch_dataset("DayAheadPrices", SWITCH, end)
+    first = first_day_to_fetch("DayAheadPrices", "TimeUTC", SWITCH)
+    new = fetch_dataset("DayAheadPrices", first, end)
     save(new, "DayAheadPrices", key=["TimeUTC", "PriceArea"])
 
-    forecasts = fetch_dataset("Forecasts_Hour", START, end)
+    first = first_day_to_fetch("Forecasts_Hour", "HourUTC", START)
+    forecasts = fetch_dataset("Forecasts_Hour", first, end)
     save(forecasts, "Forecasts_Hour", key=["HourUTC", "PriceArea", "ForecastType"])
 
-    flow_based = fetch_max_net_pos(GO_LIVE, end).drop(columns=["id", "lastModifiedOn"])
+    first = first_day_to_fetch("maxNetPos", "dateTimeUtc", GO_LIVE)
+    flow_based = fetch_max_net_pos(first, end).drop(columns=["id", "lastModifiedOn"])
     save(flow_based, "maxNetPos", key=["dateTimeUtc"])
 
     run_script(SQL_DIR / "create_prices.sql")
     run_script(SQL_DIR / "create_features.sql")
+
 
 if __name__ == "__main__":
     build()
