@@ -17,6 +17,9 @@ import pandas as pd
 import requests
 
 GAS_URL = "https://api.tradinghub.eu/api/website/evoq/GetAusgleichsenergieFinalTabelle"
+GAS_PRELIMINARY_URL = (
+    "https://api.tradinghub.eu/api/website/evoq/GetAusgleichsenergieVorlaeufigTabelle"
+)
 CO2_URL = (
     "https://public.eex-group.com/eex/eua-auction-report/"
     "emission-spot-primary-market-auction-report-{year}-data.xlsx"
@@ -37,6 +40,15 @@ def fetch_gas(start: str, end: str) -> pd.DataFrame:
     return pd.DataFrame(
         {"day": gas["gastag"].str[:10], "gas_eur": gas["gastagesindex"].astype(float)}
     ).drop_duplicates("day", keep="last")
+
+
+def fetch_gas_preliminary() -> pd.DataFrame:
+    """THE's preliminary table as it is now: the gas index of the gas days D-1 to D+1, updated hourly."""
+    response = requests.get(GAS_PRELIMINARY_URL, headers=HEADERS, timeout=120)
+    response.raise_for_status()
+    return pd.DataFrame(
+        response.json(), columns=["gastag", "gastagesindex", "letzteAktualisierung"]
+    )
 
 
 def read_co2_report(content: bytes) -> pd.DataFrame:

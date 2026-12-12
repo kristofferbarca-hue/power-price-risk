@@ -534,7 +534,11 @@ left out.
   tomorrow every morning before 12:00 and later compares them with the archive. Until it has run for some weeks, it is
   not shown that the forecasts are always available in time, and the archive for 2024 and 2025 cannot be checked this way. The places were chosen by hand, and the forecasts are of wind speed and
   radiation, not of power production.
-- **Missing inputs.** The models do not use demand forecasts, fuel and CO2 prices or outages.
+- **Missing inputs.** The models do not use demand forecasts or outages.
+- **No live record yet.** All results are backtests. From 13 December 2026, `elpris.live` also trains the gas models
+  on all days up to today every morning before 09:50, forecasts tomorrow and saves the forecasts with the time they
+  were made, so they can be scored against the prices later. It also saves THE's preliminary gas table, to confirm
+  that the gas price was known in time.
 - **Hourly forecasts in a quarter-hour market.** Since 1 October 2025 the day-ahead market sets a price for every
   quarter of an hour, and the whole test period lies after that. The models forecast the average of the four quarters,
   because the prices before October 2025 are hourly. Measured against the quarter-hour prices, the errors are 1-2 EUR/MWh
@@ -598,11 +602,15 @@ takes about an hour:
 python -m elpris.domain_experiment
 ```
 
-The live test of the Open-Meteo forecasts saves a snapshot in `data/live/` and compares the finished days with the archive:
+The live test runs every morning before 09:50. It saves tomorrow's Open-Meteo forecasts in `data/live/`, THE's
+preliminary gas table in `data/live/gas/`, and the price forecasts of model CW, the gas model and the gas model without
+flow-based limits in `data/live/forecasts/`, with the time they were made. `compare` checks the weather forecasts
+against the archive, and `score` gives the error of the price forecasts once the prices are known:
 
 ```bash
 python -m elpris.live snapshot
 python -m elpris.live compare
+python -m elpris.live score
 ```
 
 ## Structure
