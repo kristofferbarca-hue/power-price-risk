@@ -13,6 +13,7 @@ from elpris.database import query
 CALENDAR = ["weekday", "month"]
 PRICES = ["price_1d", "price_2d", "price_7d", "mean_1d", "low_1d", "high_1d"]
 WEATHER = ["offshore", "onshore", "solar"]  # published after the auction, model B only
+NEIGHBOURS = ["dk1_1d", "dk2_1d", "de_1d", "no2_1d", "se3_1d", "se4_1d"]  # yesterday, same hour
 
 
 def make_ridge():
@@ -46,6 +47,8 @@ MODELS = {
     "ridge_b": (make_ridge, CALENDAR + PRICES + WEATHER, RIDGE_GROUPS),
     "lightgbm_a": (make_lightgbm, ["hour"] + CALENDAR + PRICES, TREE_GROUPS),
     "lightgbm_b": (make_lightgbm, ["hour"] + CALENDAR + PRICES + WEATHER, TREE_GROUPS),
+    "ridge_n": (make_ridge, CALENDAR + PRICES + NEIGHBOURS, RIDGE_GROUPS),
+    "lightgbm_n": (make_lightgbm, ["hour"] + CALENDAR + PRICES + NEIGHBOURS, TREE_GROUPS),
 }
 
 

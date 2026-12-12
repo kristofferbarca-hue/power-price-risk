@@ -10,6 +10,7 @@ and Expected Shortfall (ES).
 **Main results, October 2025 to November 2026**
 
 - Using only prices and the calendar, Ridge regression has a 10% lower error than yesterday's price in both areas.
+- Adding yesterday's prices in Denmark's neighbouring areas lowers the error by another 2-4%.
 - With wind and solar forecasts, the error of LightGBM is 27% lower, but those forecasts are published after the auction.
 - VaR based on the forecast errors passes a Kupiec test at both 95% and 99%. A simple historical simulation fails at 99%.
 
@@ -29,9 +30,11 @@ The data starts on 1 January 2023 and is stored in SQLite. SQL combines it into 
 
 ## Method
 
-**Models.** Ridge regression and LightGBM are each tested in two versions:
+**Models.** Ridge regression and LightGBM are each tested in three versions:
 
 - **Model A** uses the calendar and prices that are known before the auction. The risk measures are based on Ridge A.
+- **Model N** adds yesterday's prices in the same hour in DK1, DK2, Germany, NO2, SE3 and SE4.
+  Congestion on the borders moves Danish prices, and these prices are known before the auction.
 - **Model B** also uses Energinet's day-ahead forecasts of wind and solar power. They are published at 18:00, six hours
   after the auction closes, so nobody could have traded on model B. It shows roughly what good weather data is worth.
 
@@ -56,8 +59,14 @@ Mean absolute error in EUR/MWh, on the same hours for every model:
 | Yesterday's price | Yes | 32.7 | 34.8 |
 | Ridge A | Yes | 29.4 | 31.4 |
 | LightGBM A | Yes | 29.5 | 31.2 |
+| Ridge N | Yes | 28.1 | 30.3 |
+| LightGBM N | Yes | 28.9 | 30.5 |
 | Ridge B | No | 27.0 | 29.4 |
 | LightGBM B | No | 24.0 | 25.4 |
+
+The neighbouring prices help a little. On the validation period they only helped LightGBM,
+so the larger gain for Ridge in the test period should be read with care.
+They describe where the borders were congested yesterday, not where they will be tomorrow.
 
 The models are weakest when prices are extreme. In DK1 hours above 200 EUR/MWh, Ridge A has an error of 64.5,
 which is worse than the 56.9 of yesterday's price.

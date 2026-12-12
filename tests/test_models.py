@@ -4,15 +4,18 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from elpris.models import MODELS, PRICES, walk_forward
+from elpris.models import MODELS, NEIGHBOURS, PRICES, walk_forward
 
 
-@pytest.mark.parametrize("name", ["ridge_a", "lightgbm_a"])
+@pytest.mark.parametrize("name", ["ridge_a", "lightgbm_a", "ridge_n", "lightgbm_n"])
 def test_forecasts_do_not_depend_on_future_prices(name):
     make_model, columns, groups = MODELS[name]
     rng = np.random.default_rng(seed=1)
     days = pd.date_range("2025-01-01", "2025-06-01", inclusive="left")
-    data = pd.DataFrame(rng.normal(80, 20, (len(days), len(PRICES))), columns=PRICES)
+    columns_in_data = PRICES + NEIGHBOURS
+    data = pd.DataFrame(
+        rng.normal(80, 20, (len(days), len(columns_in_data))), columns=columns_in_data
+    )
     data["hour_dk"] = days.strftime("%Y-%m-%dT12:00:00")
     data["area"] = "DK1"
     data["hour"] = 12

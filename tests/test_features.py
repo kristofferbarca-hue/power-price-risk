@@ -1,4 +1,4 @@
-"""Test that no price feature uses data from after the auction."""
+"""Test that no price feature, in Denmark or a neighbouring area, uses data from after the auction."""
 
 import pandas as pd
 
@@ -22,7 +22,7 @@ def test_features_do_not_depend_on_future_prices(tmp_path):
     times = pd.date_range(
         "2025-10-15", "2025-10-30", freq="1h", tz="Europe/Copenhagen", inclusive="left"
     )
-    prices = pd.DataFrame(
+    dk1 = pd.DataFrame(
         {
             "hour_utc": times.tz_convert("UTC").strftime(TIME_FORMAT),
             "hour_dk": times.strftime(TIME_FORMAT),
@@ -30,9 +30,11 @@ def test_features_do_not_depend_on_future_prices(tmp_path):
             "price_eur": [float(i) for i in range(len(times))],
         }
     )
+    germany = dk1.assign(area="DE", price_eur=dk1["price_eur"] + 0.5)
+    prices = pd.concat([dk1, germany], ignore_index=True)
     forecast = pd.DataFrame(
         {
-            "HourUTC": prices["hour_utc"],
+            "HourUTC": dk1["hour_utc"],
             "PriceArea": "DK1",
             "ForecastType": "Solar",
             "ForecastDayAhead": 100.0,
@@ -47,4 +49,5 @@ def test_features_do_not_depend_on_future_prices(tmp_path):
 
     assert len(before) == 25
     assert before["price_1d"].notna().all()
+    assert before["de_1d"].notna().all()
     pd.testing.assert_frame_equal(before, after)
