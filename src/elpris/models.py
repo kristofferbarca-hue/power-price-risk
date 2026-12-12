@@ -109,6 +109,17 @@ MODELS = {
     ),
 }
 FORECASTS_PATH = DB_PATH.parent / "forecasts.csv"  # used by the figures
+# The same hours for every model. Flow-based and Open-Meteo values may be missing in the early years.
+REQUIRED = CALENDAR + PRICES + WEATHER + NEIGHBOURS
+
+
+def load_features(
+    area: str | None = None, required: list[str] = REQUIRED
+) -> pd.DataFrame:
+    """The feature table with holidays, for one area or both, without hours missing a required column."""
+    where = f" WHERE area = '{area}'" if area else ""
+    data = query(f"SELECT * FROM features{where}").dropna(subset=required)
+    return add_holidays(data.reset_index(drop=True))
 
 
 def fit_and_predict(
@@ -154,9 +165,7 @@ def walk_forward(
 
 
 if __name__ == "__main__":
-    # The same hours for every model. Flow-based values may be missing before the test period.
-    required = CALENDAR + PRICES + WEATHER + NEIGHBOURS
-    data = add_holidays(query("SELECT * FROM features").dropna(subset=required))
+    data = load_features()
     test = data[(data["hour_dk"] >= TEST_START) & (data["hour_dk"] < TEST_END)]
 
     results = test[["hour_utc", "hour_dk", "area", "price_eur"]].copy()

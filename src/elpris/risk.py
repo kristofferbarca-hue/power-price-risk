@@ -4,11 +4,16 @@ import numpy as np
 import pandas as pd
 
 from elpris.baseline import TEST_END
-from elpris.database import query
-from elpris.models import MODELS, walk_forward
+from elpris.models import CALENDAR, MODELS, PRICES, load_features, walk_forward
 
 MW = 10
 WINDOW = 365  # number of past days behind each risk estimate
+AREA = "DK1"
+RISK_MODELS = [
+    "ridge_a",
+    "lightgbm_c",
+    "lightgbm_cw",
+]  # the position is bought at each of these forecasts
 
 
 def daily_losses(hours: pd.DataFrame, model: str) -> pd.Series:
@@ -30,16 +35,35 @@ def expected_shortfall(losses: pd.Series, level: float) -> float:
     return float(losses[losses >= value_at_risk(losses, level)].mean())
 
 
-if __name__ == "__main__":
-    make_model, columns, groups = MODELS["ridge_a"]
-    data = query("SELECT * FROM features WHERE area = 'DK1'")
-    data = data.dropna(subset=columns)
-    start = str((pd.Timestamp(TEST_END) - pd.Timedelta(days=WINDOW)).date())
-    data["ridge_a"] = walk_forward(data, make_model, columns, groups, start, TEST_END)
+def forecast_hours(
+    start: str, end: str, models: list[str] = RISK_MODELS
+) -> pd.DataFrame:
+    """The hours in AREA from start to end with a walk-forward forecast from each model.
 
-    losses = daily_losses(data.dropna(subset="ridge_a"), "ridge_a")
-    print(f"{len(losses)} days from {losses.index[0]} to {losses.index[-1]}")
-    for level in [0.95, 0.99]:
-        var = value_at_risk(losses, level)
-        shortfall = expected_shortfall(losses, level)
-        print(f"{level:.0%}: VaR {var:,.0f} EUR, Expected Shortfall {shortfall:,.0f} EUR")
+    Only days without the calendar or prices are left out, so no day is lost to a column
+    the risk models do not use. LightGBM handles the other missing values.
+    """
+    data = load_features(AREA, required=CALENDAR + PRICES)
+    for name in models:
+        make_model, columns, groups = MODELS[name]
+        data[name] = walk_forward(data, make_model, columns, groups, start, end)
+    return data.dropna(subset=models)
+
+
+if __name__ == "__main__":
+    start = str((pd.Timestamp(TEST_END) - pd.Timedelta(days=WINDOW)).date())
+    hours = forecast_hours(start, TEST_END)
+
+    rows = []
+    for name in RISK_MODELS:
+        losses = daily_losses(hours, name)
+        row = {"model": name, "average result": round(-losses.mean())}
+        for level in [0.95, 0.99]:
+            row[f"VaR {level:.0%}"] = round(value_at_risk(losses, level))
+            row[f"ES {level:.0%}"] = round(expected_shortfall(losses, level))
+        rows.append(row)
+
+    print(
+        f"{len(losses)} days from {losses.index[0]} to {losses.index[-1]}, EUR per day"
+    )
+    print(pd.DataFrame(rows).to_string(index=False))
