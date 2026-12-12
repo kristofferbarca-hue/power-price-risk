@@ -2,6 +2,8 @@
 -- Prices are only joined from earlier days, which were known before the auction at 12:00.
 -- Wind and solar forecasts are published at 18:00, after the auction. Only model B uses them.
 -- Neighbouring areas are included because congestion on the borders also moves Danish prices.
+-- Flow-based limits for the delivery day are published by JAO around 09:30, before the auction.
+-- They exist from 30 October 2024 and are NULL before.
 DROP TABLE IF EXISTS features;
 
 CREATE TABLE features AS
@@ -31,6 +33,37 @@ daily AS (
     SELECT area, day, AVG(price) AS mean, MIN(price) AS low, MAX(price) AS high
     FROM hourly
     GROUP BY area, day
+),
+flow_based AS (
+    -- The largest import (min) and export (max) of each area and HVDC link, averaged to hours
+    SELECT
+        substr(dateTimeUtc, 1, 13) || ':00:00' AS hour_utc,
+        AVG(min_DK1) AS min_dk1,
+        AVG(max_DK1) AS max_dk1,
+        AVG(min_DK2) AS min_dk2,
+        AVG(max_DK2) AS max_dk2,
+        AVG(min_DK1_CO) AS min_dk1_co,
+        AVG(max_DK1_CO) AS max_dk1_co,
+        AVG(min_DK1_DE) AS min_dk1_de,
+        AVG(max_DK1_DE) AS max_dk1_de,
+        AVG(min_DK1_KS) AS min_dk1_ks,
+        AVG(max_DK1_KS) AS max_dk1_ks,
+        AVG(min_DK1_SB) AS min_dk1_sb,
+        AVG(max_DK1_SB) AS max_dk1_sb,
+        AVG(min_DK1_SK) AS min_dk1_sk,
+        AVG(max_DK1_SK) AS max_dk1_sk,
+        AVG(min_DK2_KO) AS min_dk2_ko,
+        AVG(max_DK2_KO) AS max_dk2_ko,
+        AVG(min_DK2_SB) AS min_dk2_sb,
+        AVG(max_DK2_SB) AS max_dk2_sb,
+        AVG(min_NO2) AS min_no2,
+        AVG(max_NO2) AS max_no2,
+        AVG(min_SE3) AS min_se3,
+        AVG(max_SE3) AS max_se3,
+        AVG(min_SE4) AS min_se4,
+        AVG(max_SE4) AS max_se4
+    FROM maxNetPos
+    GROUP BY 1
 ),
 forecasts AS (
     SELECT
@@ -62,6 +95,30 @@ SELECT
     n.no2 AS no2_1d,
     n.se3 AS se3_1d,
     n.se4 AS se4_1d,
+    fb.min_dk1,
+    fb.max_dk1,
+    fb.min_dk2,
+    fb.max_dk2,
+    fb.min_dk1_co,
+    fb.max_dk1_co,
+    fb.min_dk1_de,
+    fb.max_dk1_de,
+    fb.min_dk1_ks,
+    fb.max_dk1_ks,
+    fb.min_dk1_sb,
+    fb.max_dk1_sb,
+    fb.min_dk1_sk,
+    fb.max_dk1_sk,
+    fb.min_dk2_ko,
+    fb.max_dk2_ko,
+    fb.min_dk2_sb,
+    fb.max_dk2_sb,
+    fb.min_no2,
+    fb.max_no2,
+    fb.min_se3,
+    fb.max_se3,
+    fb.min_se4,
+    fb.max_se4,
     f.offshore,
     f.onshore,
     f.solar
@@ -82,6 +139,8 @@ LEFT JOIN daily AS y
     ON y.area = p.area AND y.day = date(p.hour_dk, '-1 day')
 LEFT JOIN neighbours AS n
     ON n.day = date(p.hour_dk, '-1 day') AND n.hour = strftime('%H', p.hour_dk)
+LEFT JOIN flow_based AS fb
+    ON fb.hour_utc = p.hour_utc
 LEFT JOIN forecasts AS f
     ON f.area = p.area AND f.hour_utc = p.hour_utc
 WHERE p.area IN ('DK1', 'DK2');

@@ -1,12 +1,24 @@
-"""Test that no price feature, in Denmark or a neighbouring area, uses data from after the auction."""
+"""Test that no feature uses prices from after the auction or flow-based limits of a later day."""
 
 import pandas as pd
 
 from elpris.build import SQL_DIR
 from elpris.database import query, run_script, save
+from elpris.models import FLOW_BASED
 
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%S"
 DAY = "2025-10-26"  # 25 hours, because the clocks go back
+NEXT_DAY_UTC = "2025-10-26T23:00:00Z"  # midnight in Denmark
+
+
+def flow_based_limits(start: str, end: str) -> pd.DataFrame:
+    """Quarter-hourly limits as JAO publishes them. Each hour alternates 90 and 110."""
+    quarters = pd.date_range(start, end, freq="15min", tz="UTC", inclusive="left")
+    limits = pd.DataFrame({"dateTimeUtc": quarters.strftime("%Y-%m-%dT%H:%M:%SZ")})
+    for column in FLOW_BASED:
+        side, area = column.split("_", 1)
+        limits[f"{side}_{area.upper()}"] = [90.0, 110.0] * (len(quarters) // 2)
+    return limits
 
 
 def features_for_day(prices: pd.DataFrame, db_path) -> pd.DataFrame:
@@ -41,13 +53,19 @@ def test_features_do_not_depend_on_future_prices(tmp_path):
         }
     )
     save(forecast, "Forecasts_Hour", ["HourUTC", "PriceArea", "ForecastType"], db_path)
+    limits = flow_based_limits("2025-10-14T22:00", "2025-10-29T23:00")
+    save(limits, "maxNetPos", ["dateTimeUtc"], db_path)
     before = features_for_day(prices, db_path)
 
     # Change every price from DAY and onwards. The features must stay the same.
     prices.loc[prices["hour_dk"] >= DAY, "price_eur"] = 9999.0
+    # Limits for DAY are published before its auction, but the next day's limits are not.
+    limits.loc[limits["dateTimeUtc"] >= NEXT_DAY_UTC, "max_DK1"] = 9999.0
+    save(limits, "maxNetPos", ["dateTimeUtc"], db_path)
     after = features_for_day(prices, db_path)
 
     assert len(before) == 25
     assert before["price_1d"].notna().all()
     assert before["de_1d"].notna().all()
+    assert (before["max_dk1"] == 100).all()  # the hourly average of the quarters
     pd.testing.assert_frame_equal(before, after)

@@ -11,6 +11,8 @@ and Expected Shortfall (ES).
 
 - Using only prices and the calendar, Ridge regression has a 10% lower error than yesterday's price in both areas.
 - Adding yesterday's prices in Denmark's neighbouring areas lowers the error by another 2-4%.
+- Adding JAO's flow-based limits for the next day gives the best model that could have been traded on:
+  LightGBM C is 16% better than yesterday's price in DK1.
 - With wind and solar forecasts, the error of LightGBM is 27% lower, but those forecasts are published after the auction.
 - VaR based on the forecast errors passes a Kupiec test at both 95% and 99%. A simple historical simulation fails at 99%.
 
@@ -18,13 +20,15 @@ and Expected Shortfall (ES).
 
 ## Data
 
-All data is public and comes from Energinet's [Energi Data Service](https://www.energidataservice.dk).
+All data is public. Prices and forecasts come from Energinet's [Energi Data Service](https://www.energidataservice.dk),
+and flow-based limits from [JAO's publication tool](https://publicationtool.jao.eu/nordic).
 
 | Dataset | Used for |
 |---|---|
 | `Elspotprices` | Hourly prices until 30 September 2025 |
 | `DayAheadPrices` | Quarter-hourly prices from 1 October 2025, averaged to hours |
 | `Forecasts_Hour` | Day-ahead forecasts of wind and solar power |
+| JAO `maxNetPos` | The largest import and export of each Nordic area and HVDC link under flow-based market coupling, from 30 October 2024 |
 
 The data starts on 1 January 2023 and is stored in SQLite. SQL combines it into one table with one row per hour and area.
 
@@ -35,6 +39,10 @@ The data starts on 1 January 2023 and is stored in SQLite. SQL combines it into 
 - **Model A** uses the calendar and prices that are known before the auction. The risk measures are based on Ridge A.
 - **Model N** adds yesterday's prices in the same hour in DK1, DK2, Germany, NO2, SE3 and SE4.
   Congestion on the borders moves Danish prices, and these prices are known before the auction.
+- **Model C** adds JAO's flow-based limits for the delivery day: the largest import and export of DK1, DK2, NO2, SE3,
+  SE4 and the HVDC links from Denmark. They are published around 09:30, before the auction, and describe where the grid
+  will limit trade tomorrow. Only LightGBM is used, because it can handle the missing values before 30 October 2024
+  and still learn from 2023 and 2024.
 - **Model B** also uses Energinet's day-ahead forecasts of wind and solar power. They are published at 18:00, six hours
   after the auction closes, so nobody could have traded on model B. It shows roughly what good weather data is worth.
 
@@ -61,12 +69,16 @@ Mean absolute error in EUR/MWh, on the same hours for every model:
 | LightGBM A | Yes | 29.5 | 31.2 |
 | Ridge N | Yes | 28.1 | 30.3 |
 | LightGBM N | Yes | 28.9 | 30.5 |
+| LightGBM C | Yes | 27.6 | 29.0 |
 | Ridge B | No | 27.0 | 29.4 |
 | LightGBM B | No | 24.0 | 25.4 |
 
 The neighbouring prices help a little. On the validation period they only helped LightGBM,
 so the larger gain for Ridge in the test period should be read with care.
 They describe where the borders were congested yesterday, not where they will be tomorrow.
+The flow-based limits for the next day lower the error of LightGBM by another 4-5%. On the validation period, where
+model C was chosen, the gain was smaller: 0.5% in DK1 and 3% in DK2. The limits only show how far each area can trade on its own, not how
+the areas compete for the same grid capacity. Using the full flow-based domain is the next step.
 
 The models are weakest when prices are extreme. In DK1 hours above 200 EUR/MWh, Ridge A has an error of 64.5,
 which is worse than the 56.9 of yesterday's price.
@@ -97,8 +109,10 @@ Based on the 365 days up to 30 November 2026:
   on paper. This is a model error and not a trading profit. It also explains part of the lower VaR.
 - **Few extreme days.** At 99%, only about four days above VaR are expected, so the Kupiec test is weak.
   It also does not test whether the bad days come in clusters. Expected Shortfall is not backtested.
+- **Flow-based data.** JAO only shows when a value was last changed. No value in the samples was changed after 12:00,
+  but later corrections cannot be ruled out. The DK1-Germany border is not flow-based and only enters as an HVDC link.
 - **Missing inputs.** The models do not use weather forecasts from before 12:00, demand forecasts, fuel and CO2 prices,
-  outages or grid capacity.
+  outages or the full flow-based domain.
 - **Slow to adapt.** Prices rose sharply in November 2026, and in DK1 neither model A beat yesterday's price that month.
 
 ## Run it
@@ -127,7 +141,8 @@ python -m elpris.build
 pytest
 ```
 
-`elpris.build` downloads the data and creates `data/elpris.db`. If the API asks it to wait, it waits and tries again.
+`elpris.build` downloads the data and creates `data/elpris.db`. It takes about ten minutes, mostly because JAO only
+allows two days per request. If an API asks it to wait, it waits and tries again.
 
 Then reproduce the results:
 
@@ -137,14 +152,14 @@ python -m elpris.risk
 python -m elpris.backtest
 ```
 
-`elpris.models` takes about two minutes. `elpris.backtest` also saves the figure. The test period is fixed,
+`elpris.models` takes about five minutes. `elpris.backtest` also saves the figure. The test period is fixed,
 but the numbers can change slightly if Energinet corrects old data.
 
 ## Structure
 
 | Path | Content |
 |---|---|
-| `src/elpris/` | Download, database, models, risk measures and backtest |
+| `src/elpris/` | Download from Energinet and JAO, database, models, risk measures and backtest |
 | `sql/` | Tables for the models and checks of the data |
 | `notebooks/` | The whole project step by step with explanations |
 | `tests/` | Tests of data, risk measures and leakage from the future |

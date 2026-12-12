@@ -5,6 +5,7 @@ from pathlib import Path
 
 from elpris.database import query, run_script, save
 from elpris.fetch import fetch_dataset
+from elpris.jao import GO_LIVE, fetch_max_net_pos
 
 SQL_DIR = Path(__file__).parents[2] / "sql"
 
@@ -24,6 +25,9 @@ def build() -> None:
 
     forecasts = fetch_dataset("Forecasts_Hour", START, end)
     save(forecasts, "Forecasts_Hour", key=["HourUTC", "PriceArea", "ForecastType"])
+
+    flow_based = fetch_max_net_pos(GO_LIVE, end).drop(columns=["id", "lastModifiedOn"])
+    save(flow_based, "maxNetPos", key=["dateTimeUtc"])
 
     run_script(SQL_DIR / "create_prices.sql")
     run_script(SQL_DIR / "create_features.sql")

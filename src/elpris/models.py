@@ -14,6 +14,24 @@ CALENDAR = ["weekday", "month"]
 PRICES = ["price_1d", "price_2d", "price_7d", "mean_1d", "low_1d", "high_1d"]
 WEATHER = ["offshore", "onshore", "solar"]  # published after the auction, model B only
 NEIGHBOURS = ["dk1_1d", "dk2_1d", "de_1d", "no2_1d", "se3_1d", "se4_1d"]  # yesterday, same hour
+FLOW_BASED = [
+    f"{side}_{area}"
+    for area in [
+        "dk1",
+        "dk2",
+        "dk1_co",
+        "dk1_de",
+        "dk1_ks",
+        "dk1_sb",
+        "dk1_sk",
+        "dk2_ko",
+        "dk2_sb",
+        "no2",
+        "se3",
+        "se4",
+    ]
+    for side in ["min", "max"]
+]  # from JAO, published before the auction; missing before 30 October 2024
 
 
 def make_ridge():
@@ -49,6 +67,12 @@ MODELS = {
     "lightgbm_b": (make_lightgbm, ["hour"] + CALENDAR + PRICES + WEATHER, TREE_GROUPS),
     "ridge_n": (make_ridge, CALENDAR + PRICES + NEIGHBOURS, RIDGE_GROUPS),
     "lightgbm_n": (make_lightgbm, ["hour"] + CALENDAR + PRICES + NEIGHBOURS, TREE_GROUPS),
+    # LightGBM handles the missing flow-based values, so it can still learn from 2023 and 2024
+    "lightgbm_c": (
+        make_lightgbm,
+        ["hour"] + CALENDAR + PRICES + NEIGHBOURS + FLOW_BASED,
+        TREE_GROUPS,
+    ),
 }
 
 
@@ -77,7 +101,9 @@ def walk_forward(
 
 
 if __name__ == "__main__":
-    data = query("SELECT * FROM features").dropna()  # the same hours for every model
+    # The same hours for every model. Flow-based values may be missing before the test period.
+    required = CALENDAR + PRICES + WEATHER + NEIGHBOURS
+    data = query("SELECT * FROM features").dropna(subset=required)
     test = data[(data["hour_dk"] >= TEST_START) & (data["hour_dk"] < TEST_END)]
 
     results = test[["hour_dk", "area", "price_eur"]].copy()
