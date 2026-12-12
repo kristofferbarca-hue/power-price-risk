@@ -62,6 +62,53 @@ from [JAO's auction results](https://www.jao.eu/auctions). Gas prices come from
 
 The data starts on 1 January 2023 and is stored in SQLite. SQL combines it into one table with one row per hour and area.
 
+### When the data is known
+
+A forecast is only useful if its inputs are known before the auction it is used for. Three deadlines matter, all on
+the day before delivery (D), in Danish time:
+
+| Time | Deadline |
+|---|---|
+| 09:50 | Capacity bids on Viking Link close at JAO |
+| 10:50 | The British day-ahead auction (N2EX) closes |
+| 12:00 | The Nordic and European day-ahead auction (SDAC) closes, which all forecasts are made for |
+
+| Input | Source | Known from | 09:50 | 10:50 | 12:00 |
+|---|---|---|---|---|---|
+| Calendar, hour, holidays | - | Always | Yes | Yes | Yes |
+| Prices of the last days in DK1 and DK2, and yesterday's mean, low and high | Energi Data Service | D-2 around 13:00 | Yes | Yes | Yes |
+| Yesterday's prices in DE, NO2, SE3 and SE4 | Energi Data Service | D-2 around 13:00 | Yes | Yes | Yes |
+| Open-Meteo weather forecasts | Open-Meteo | 48 hours before each hour, at the latest D-2 23:00 | Yes | Yes | Yes |
+| CO2 price | EEX | Auctions on D-2 or earlier, held at 11:00 | Yes | Yes | Yes |
+| Gas price | THE | The gas day that ended at 06:00 on D-1, preliminary from then | Yes, preliminary | Yes | Yes |
+| Flow-based limits | JAO | D-1, usually 09:20-09:35 | Most days | Yes | Yes |
+| Energinet's wind and solar forecasts | Energi Data Service | D-1 18:00 | No | No | No |
+| Yesterday's British price (trading only) | NESO / N2EX | D-2 around 11:00 | Yes | Yes | Yes |
+| ECB rate for yesterday's British price (trading only) | ECB | The rate of D-2, published at 16:00 on D-2 | Yes | Yes | Yes |
+
+| Model | Inputs | Usable for SDAC | Usable for capacity bids |
+|---|---|---|---|
+| Yesterday's price | The price at the same hour yesterday | Yes | Yes |
+| Ridge A, LightGBM A | Calendar and prices | Yes | Yes |
+| Ridge N, LightGBM N | + neighbouring prices (Ridge N also holidays) | Yes | Yes |
+| LightGBM C, D | + flow-based limits or the full flow-based domain | Yes | Not every day |
+| LightGBM C + Open-Meteo | + Open-Meteo | Yes | Not every day |
+| LightGBM C + Open-Meteo + gas and CO2 | + gas, CO2 and the gas plant cost | Yes | Not every day |
+| LightGBM and gas model without flow-based limits | As above, without the limits | Yes | Yes |
+| Ridge B, LightGBM B and CB | + Energinet's forecasts | No, they show what better weather data is worth | No |
+
+Three times were checked rather than assumed:
+
+- **Flow-based limits.** JAO's own timestamps from 20 November to 11 December 2026 show that the limits came between
+  09:17 and 09:35 on 19 of 22 days, and at 09:50, 10:33 and 10:34 on the other three. They are always known before
+  10:50 and 12:00, but not always before the capacity bids close.
+- **Gas price.** THE's price is the VTP index of a gas day, which runs from 06:00 to 06:00. THE's preliminary table
+  updates it every hour while the gas day runs and shows the gas days from D-1 to D+1, so the gas day that ended at
+  06:00 on D-1 was known before 09:50, at least as a preliminary value. Near the end of a gas day the index moves by a
+  few cents, so the final value should be almost the same. When the final value is published was not seen.
+- **Exchange rate.** The ECB publishes its rate around 16:00. Yesterday's British price is therefore converted with the
+  rate of the day before it, as the rate of the same day is not known when the capacity bids close.
+
 ## Method
 
 **Models.** Ridge regression and LightGBM are tested with more and more inputs:
@@ -377,9 +424,10 @@ Two costs come on top of the capacity price, and the bid allows for both:
 The capacity bids close at 09:50 Danish winter time the day before, before the British auction closes at 10:50 and
 the Nordic auction at 12:00, so a trader knows neither price. The project has no British price forecast, so the first
 test assumes that the British price is known. This flatters the strategy and only measures what the DK1 forecast is
-worth. The second test uses yesterday's British price in the same hour, which a trader would know. JAO's flow-based
-results come at 10:30, after the bids close, so the strategy is also tested with a LightGBM model and a gas model
-without them.
+worth. The second test uses yesterday's British price in the same hour, converted with the ECB rate of the day
+before it, as the rate of the day itself comes at 16:00. A trader would know both. JAO's flow-based limits usually
+come around 09:20-09:35, but on some days after the bids close, so the strategy is also tested with a LightGBM model
+and a gas model without them.
 
 Result in EUR for 1 MW, 1 October 2025 to 30 November 2026 (10,219 hours):
 
@@ -391,10 +439,10 @@ Result in EUR for 1 MW, 1 October 2025 to 30 November 2026 (10,219 hours):
 | Known | LightGBM C + Open-Meteo + gas and CO2 | 32,186 | -1,323 | -3,963 | -9,190 |
 | Known | Gas model without flow-based limits | 32,495 | -2,420 | -4,909 | -10,271 |
 | Known | Yesterday's DK1 price | -13,186 | -42,528 | -45,033 | -50,581 |
-| Yesterday's | Actual DK1 price | 30,346 | -2,995 | -5,389 | -7,916 |
-| Yesterday's | LightGBM C + Open-Meteo | 3,587 | -27,750 | -29,455 | -32,716 |
-| Yesterday's | LightGBM C + Open-Meteo + gas and CO2 | 5,959 | -23,922 | -25,576 | -29,087 |
-| Yesterday's | Yesterday's DK1 price | -22,001 | -40,815 | -39,664 | -35,954 |
+| Yesterday's | Actual DK1 price | 30,343 | -2,927 | -5,373 | -7,825 |
+| Yesterday's | LightGBM C + Open-Meteo | 3,331 | -27,567 | -29,324 | -32,513 |
+| Yesterday's | LightGBM C + Open-Meteo + gas and CO2 | 5,961 | -23,915 | -25,755 | -29,182 |
+| Yesterday's | Yesterday's DK1 price | -21,883 | -41,325 | -39,934 | -36,296 |
 
 95% intervals for LightGBM C + Open-Meteo with the British price known, from resampling whole days 2,000 times:
 19,000 to 38,500 EUR without costs, -15,200 to 3,500 with losses, -17,400 to 1,100 with CBAM at 1.70, and
@@ -429,8 +477,8 @@ started in the validation period, so the margin was chosen with losses only. Mar
 |---|---|---|---|---|---|---|
 | Known | 0 | 7,599 | -5,964 | -8,168 | -12,594 | 7,513 |
 | Known | **16** | 19,143 | **4,819** | **3,759** | **1,240** | 3,339 |
-| Yesterday's | 0 | -30,567 | -27,750 | -29,455 | -32,716 | 7,262 |
-| Yesterday's | **43** | 6,487 | **1,053** | **1,200** | **1,353** | 1,034 |
+| Yesterday's | 0 | -30,574 | -27,567 | -29,324 | -32,513 | 7,265 |
+| Yesterday's | **43** | 6,535 | **931** | **1,069** | **1,222** | 1,032 |
 
 The same for the gas model:
 
@@ -438,12 +486,12 @@ The same for the gas model:
 |---|---|---|---|---|---|---|
 | Known | 0 | 12,343 | -1,323 | -3,963 | -9,190 | 7,227 |
 | Known | **17** | 19,278 | **10,302** | **8,829** | **6,264** | 2,771 |
-| Yesterday's | 0 | -27,331 | -23,922 | -25,576 | -29,087 | 7,117 |
-| Yesterday's | **44** | 5,692 | **2,194** | **2,069** | **2,045** | 881 |
+| Yesterday's | 0 | -27,494 | -23,915 | -25,755 | -29,182 | 7,128 |
+| Yesterday's | **44** | 5,690 | **2,152** | **2,038** | **2,020** | 882 |
 
 Hours won are for CBAM at 1.70. 95% intervals with CBAM at 1.70: -4,200 to 11,700 EUR with the British price known
-and margin 16, and -4,300 to 7,400 with yesterday's British price and margin 43. For the gas model: 2,100 to 15,900
-with the British price known and margin 17, and -4,300 to 8,000 with yesterday's British price and margin 44.
+and margin 16, and -4,700 to 6,600 with yesterday's British price and margin 43. For the gas model: 2,100 to 15,900
+with the British price known and margin 17, and -4,300 to 7,700 with yesterday's British price and margin 44.
 
 ![Cumulative result of trading 1 MW over Viking Link](figures/viking_trading.png)
 

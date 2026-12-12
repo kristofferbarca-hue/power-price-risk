@@ -3,7 +3,7 @@
 import pandas as pd
 import pytest
 
-from elpris.trade import cbam_cost, summary, trade
+from elpris.trade import cbam_cost, summary, trade, yesterday_in_eur
 from elpris.viking import auction_rows
 
 
@@ -94,3 +94,15 @@ def test_margin_keeps_the_trader_out_of_close_calls():
     assert not trade(hours, hours["dk1"], hours["gb"], loss=0.0, margin=5.0)[
         "won"
     ].iloc[0]
+
+
+def test_yesterday_uses_the_exchange_rate_known_before_the_bids():
+    gb = pd.DataFrame(
+        {"price_gbp": [100.0, 90.0], "gbp_per_eur": [0.80, 0.90]},
+        index=["2026-11-01T10:00:00", "2026-11-02T10:00:00"],
+    )
+
+    price = yesterday_in_eur(pd.Series(["2026-11-03T10:00:00"]), gb)
+
+    # Yesterday's price in GBP, with the rate of the day before, as yesterday's rate comes at 16:00
+    assert price.tolist() == pytest.approx([90.0 / 0.80])

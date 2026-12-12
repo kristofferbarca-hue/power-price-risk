@@ -58,7 +58,8 @@ CBAM_LEVELS = {
     "market": 1.70,  # what capacity prices towards the EU imply, according to KYOS
     "UK ETS deducted": CBAM_FACTOR * (EU_CARBON - UK_ETS / GBP_PER_EUR),  # 6.19
 }
-# JAO's flow-based results come at 10:30, after the capacity bids close. This model leaves them out.
+# JAO's flow-based limits usually come around 09:20-09:35, but on some days after the capacity
+# bids close at 09:50 (3 of 22 days from 20 November to 11 December 2026). This model leaves them out.
 EARLY_COLUMNS = ["hour"] + CALENDAR + PRICES + NEIGHBOURS + OPEN_METEO
 DK1_FORECASTS = {
     "perfect": "actual DK1 price (upper limit)",
@@ -338,12 +339,25 @@ def prepare(start: str, end: str) -> pd.DataFrame:
     """Prices, capacity prices and DK1 forecasts for the hours from start to end."""
     hours = load_hours(start, end).merge(dk1_forecasts(start, end), on="hour_utc")
     hours["perfect"] = hours["dk1"]
-    gb = query("SELECT hour_utc, price_eur FROM gb_prices").set_index("hour_utc")
-    day_before = pd.to_datetime(hours["hour_utc"]) - pd.Timedelta(hours=24)
-    hours["gb_yesterday"] = day_before.dt.strftime("%Y-%m-%dT%H:00:00").map(
-        gb["price_eur"]
+    gb = query("SELECT hour_utc, price_gbp, gbp_per_eur FROM gb_prices")
+    hours["gb_yesterday"] = yesterday_in_eur(
+        hours["hour_utc"], gb.set_index("hour_utc")
     )
     return hours.dropna().reset_index(drop=True)
+
+
+def yesterday_in_eur(hour_utc: pd.Series, gb: pd.DataFrame) -> pd.Series:
+    """The British price 24 hours earlier, converted with the ECB rate of the day before that.
+
+    The ECB publishes its rate around 16:00, after the capacity bids close at 09:50, so the rate
+    of the day of yesterday's price is not known yet when the trader bids.
+    """
+    time = pd.to_datetime(hour_utc)
+
+    def earlier(hours: int) -> pd.Series:
+        return (time - pd.Timedelta(hours=hours)).dt.strftime("%Y-%m-%dT%H:00:00")
+
+    return earlier(24).map(gb["price_gbp"]) / earlier(48).map(gb["gbp_per_eur"])
 
 
 def summary(results: pd.DataFrame) -> dict:
