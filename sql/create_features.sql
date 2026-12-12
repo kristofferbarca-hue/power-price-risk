@@ -4,6 +4,7 @@
 -- Neighbouring areas are included because congestion on the borders also moves Danish prices.
 -- Flow-based limits for the delivery day are published by JAO around 09:30, before the auction.
 -- They exist from 30 October 2024 and are NULL before.
+-- Open-Meteo's weather forecasts were made 48 hours ahead, before the auction. They are NULL before 8 March 2024.
 DROP TABLE IF EXISTS features;
 
 CREATE TABLE features AS
@@ -121,7 +122,26 @@ SELECT
     fb.max_se4,
     f.offshore,
     f.onshore,
-    f.solar
+    f.solar,
+    w.wind_horns_rev,
+    w.wind_anholt,
+    w.wind_kriegers_flak,
+    w.wind_west_jutland,
+    w.wind_north_jutland,
+    w.wind_lolland,
+    w.wind_schleswig,
+    w.wind_german_bight,
+    w.wind_lower_saxony,
+    w.wind_brandenburg,
+    w.wind_south_sweden,
+    w.solar_jutland,
+    w.solar_zealand,
+    w.solar_central_germany,
+    w.solar_south_germany,
+    w.temp_copenhagen,
+    w.temp_aarhus,
+    w.temp_berlin,
+    w.temp_frankfurt
 FROM prices AS p
 LEFT JOIN hourly AS d1
     ON d1.area = p.area
@@ -143,4 +163,6 @@ LEFT JOIN flow_based AS fb
     ON fb.hour_utc = p.hour_utc
 LEFT JOIN forecasts AS f
     ON f.area = p.area AND f.hour_utc = p.hour_utc
+LEFT JOIN weather_forecasts AS w
+    ON w.hour_utc = p.hour_utc
 WHERE p.area IN ('DK1', 'DK2');

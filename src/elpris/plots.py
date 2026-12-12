@@ -19,6 +19,7 @@ COLORS = {
     "yesterday": "#9c9c9c",
     "ridge_a": "#257de0",
     "lightgbm_c": "#f47230",
+    "lightgbm_cw": "#6a3d9a",
     "lightgbm_cb": "#00b894",
 }
 NAMES = {
@@ -26,9 +27,10 @@ NAMES = {
     "yesterday": "Yesterday's price",
     "ridge_a": "Ridge A",
     "lightgbm_c": "LightGBM C",
-    "lightgbm_cb": "LightGBM C + weather (after the auction)",
+    "lightgbm_cw": "LightGBM C + Open-Meteo weather",
+    "lightgbm_cb": "LightGBM C + Energinet weather (after the auction)",
 }
-COMPARED = ["yesterday", "ridge_a", "lightgbm_c", "lightgbm_cb"]
+COMPARED = ["yesterday", "ridge_a", "lightgbm_c", "lightgbm_cw", "lightgbm_cb"]
 
 
 def new_figure(title: str, ylabel: str, width: float = 10):
@@ -69,7 +71,7 @@ def plot_week(hours: pd.DataFrame, first_day: str) -> None:
     times = pd.to_datetime(week["hour_utc"])
 
     figure, axis = new_figure(f"Price and forecasts in {AREA}, week from {first_day}", "EUR/MWh")
-    for model in ["price_eur", "ridge_a", "lightgbm_c"]:
+    for model in ["price_eur", "lightgbm_c", "lightgbm_cw"]:
         width = 2.5 if model == "price_eur" else 1.5
         axis.plot(times, week[model], color=COLORS[model], linewidth=width, label=NAMES[model])
     axis.legend(frameon=False, loc="upper right")
@@ -77,16 +79,16 @@ def plot_week(hours: pd.DataFrame, first_day: str) -> None:
 
 
 def plot_importance() -> None:
-    """The 15 features LightGBM C gains most from, trained on all days before the test end."""
-    make_model, columns, _ = MODELS["lightgbm_c"]
+    """The 15 features LightGBM C + Open-Meteo gains most from, trained on all days before the test end."""
+    make_model, columns, _ = MODELS["lightgbm_cw"]
     data = query(f"SELECT * FROM features WHERE area = '{AREA}' AND hour_dk < '{TEST_END}'")
     data = data.dropna(subset=["price_eur", "price_7d"])
     model = make_model().set_params(importance_type="gain").fit(data[columns], data["price_eur"])
     gain = pd.Series(model.feature_importances_, columns)
     top = (gain / gain.sum()).nlargest(15).sort_values()
 
-    figure, axis = new_figure(f"What LightGBM C uses in {AREA}", "", width=8)
-    axis.barh(top.index, top * 100, color=COLORS["lightgbm_c"], height=0.7)
+    figure, axis = new_figure(f"What LightGBM C + Open-Meteo uses in {AREA}", "", width=8)
+    axis.barh(top.index, top * 100, color=COLORS["lightgbm_cw"], height=0.7)
     axis.grid(axis="y", visible=False)
     axis.grid(axis="x", color=GRID, linewidth=0.8)
     axis.set_xlabel("Share of the total gain, %")

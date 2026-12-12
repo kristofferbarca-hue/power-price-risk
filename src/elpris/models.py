@@ -10,11 +10,23 @@ from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from elpris.baseline import TEST_END, TEST_START, mae_by_level
 from elpris.database import DB_PATH, query
 from elpris.holidays import HOLIDAYS, add_holidays
+from elpris.weather import weather_columns
 
 CALENDAR = ["weekday", "month"]
 PRICES = ["price_1d", "price_2d", "price_7d", "mean_1d", "low_1d", "high_1d"]
-WEATHER = ["offshore", "onshore", "solar"]  # published after the auction, models B and CB only
-NEIGHBOURS = ["dk1_1d", "dk2_1d", "de_1d", "no2_1d", "se3_1d", "se4_1d"]  # yesterday, same hour
+WEATHER = [
+    "offshore",
+    "onshore",
+    "solar",
+]  # published after the auction, models B and CB only
+NEIGHBOURS = [
+    "dk1_1d",
+    "dk2_1d",
+    "de_1d",
+    "no2_1d",
+    "se3_1d",
+    "se4_1d",
+]  # yesterday, same hour
 FLOW_BASED = [
     f"{side}_{area}"
     for area in [
@@ -33,6 +45,9 @@ FLOW_BASED = [
     ]
     for side in ["min", "max"]
 ]  # from JAO, published before the auction; missing before 30 October 2024
+OPEN_METEO = (
+    weather_columns()
+)  # made 48 hours ahead, before the auction; missing before 8 March 2024
 
 
 def make_ridge():
@@ -68,14 +83,24 @@ MODELS = {
     "lightgbm_b": (make_lightgbm, ["hour"] + CALENDAR + PRICES + WEATHER, TREE_GROUPS),
     # Holidays help Ridge, while LightGBM finds them from yesterday's low prices
     "ridge_n": (make_ridge, CALENDAR + PRICES + NEIGHBOURS + HOLIDAYS, RIDGE_GROUPS),
-    "lightgbm_n": (make_lightgbm, ["hour"] + CALENDAR + PRICES + NEIGHBOURS, TREE_GROUPS),
+    "lightgbm_n": (
+        make_lightgbm,
+        ["hour"] + CALENDAR + PRICES + NEIGHBOURS,
+        TREE_GROUPS,
+    ),
     # LightGBM handles the missing flow-based values, so it can still learn from 2023 and 2024
     "lightgbm_c": (
         make_lightgbm,
         ["hour"] + CALENDAR + PRICES + NEIGHBOURS + FLOW_BASED,
         TREE_GROUPS,
     ),
-    # Model C plus the weather forecasts: the best model, but it could not have been traded on
+    # Model C plus weather forecasts from before the auction: the best model that could be traded on
+    "lightgbm_cw": (
+        make_lightgbm,
+        ["hour"] + CALENDAR + PRICES + NEIGHBOURS + FLOW_BASED + OPEN_METEO,
+        TREE_GROUPS,
+    ),
+    # Model C plus Energinet's forecasts from after the auction: shows what better weather data is worth
     "lightgbm_cb": (
         make_lightgbm,
         ["hour"] + CALENDAR + PRICES + NEIGHBOURS + FLOW_BASED + WEATHER,
@@ -86,7 +111,12 @@ FORECASTS_PATH = DB_PATH.parent / "forecasts.csv"  # used by the figures
 
 
 def walk_forward(
-    data: pd.DataFrame, make_model, columns: list[str], groups: list[str], start: str, end: str
+    data: pd.DataFrame,
+    make_model,
+    columns: list[str],
+    groups: list[str],
+    start: str,
+    end: str,
 ) -> pd.Series:
     """Forecast each week with models trained only on the days before that week.
 
@@ -119,12 +149,16 @@ if __name__ == "__main__":
     results["yesterday"] = test["price_1d"]
     for name, (make_model, columns, groups) in MODELS.items():
         print(f"Training {name}")
-        results[name] = walk_forward(data, make_model, columns, groups, TEST_START, TEST_END)
+        results[name] = walk_forward(
+            data, make_model, columns, groups, TEST_START, TEST_END
+        )
 
     names = ["yesterday", *MODELS]
     print(f"\n{len(results)} hours from {TEST_START} to {TEST_END}")
     for area in ["DK1", "DK2"]:
-        table = pd.DataFrame({name: mae_by_level(results, name)[area] for name in names})
+        table = pd.DataFrame(
+            {name: mae_by_level(results, name)[area] for name in names}
+        )
         print(f"\nMAE in {area}, EUR/MWh")
         print(table.round(1).to_string())
 

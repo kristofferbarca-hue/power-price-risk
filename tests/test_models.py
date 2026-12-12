@@ -5,17 +5,25 @@ import pandas as pd
 import pytest
 
 from elpris.holidays import add_holidays
-from elpris.models import FLOW_BASED, MODELS, NEIGHBOURS, PRICES, walk_forward
+from elpris.models import (
+    FLOW_BASED,
+    MODELS,
+    NEIGHBOURS,
+    OPEN_METEO,
+    PRICES,
+    walk_forward,
+)
 
 
 @pytest.mark.parametrize(
-    "name", ["ridge_a", "lightgbm_a", "ridge_n", "lightgbm_n", "lightgbm_c"]
+    "name",
+    ["ridge_a", "lightgbm_a", "ridge_n", "lightgbm_n", "lightgbm_c", "lightgbm_cw"],
 )
 def test_forecasts_do_not_depend_on_future_prices(name):
     make_model, columns, groups = MODELS[name]
     rng = np.random.default_rng(seed=1)
     days = pd.date_range("2025-01-01", "2025-06-01", inclusive="left")
-    columns_in_data = PRICES + NEIGHBOURS + FLOW_BASED
+    columns_in_data = PRICES + NEIGHBOURS + FLOW_BASED + OPEN_METEO
     data = pd.DataFrame(
         rng.normal(80, 20, (len(days), len(columns_in_data))), columns=columns_in_data
     )

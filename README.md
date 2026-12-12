@@ -13,7 +13,9 @@ and Expected Shortfall (ES).
 - Adding yesterday's prices in Denmark's neighbouring areas lowers the error by another 2-4%.
 - Adding JAO's flow-based limits for the next day gives the best model that could have been traded on:
   LightGBM C is 16% better than yesterday's price in DK1.
-- With wind and solar forecasts, the error of LightGBM is 27% lower, but those forecasts are published after the auction.
+- Adding Open-Meteo's weather forecasts from two days before gives the best model overall: LightGBM C + Open-Meteo
+  is 36% better than yesterday's price in both areas, and better than the same model with Energinet's forecasts,
+  which are published after the auction.
 - VaR based on the forecast errors passes a Kupiec test at both 95% and 99%. A simple historical simulation fails at 99%.
 
 ![Daily results and the 95% VaR limit](figures/var_backtest.png)
@@ -21,7 +23,8 @@ and Expected Shortfall (ES).
 ## Data
 
 All data is public. Prices and forecasts come from Energinet's [Energi Data Service](https://www.energidataservice.dk),
-and flow-based limits from [JAO's publication tool](https://publicationtool.jao.eu/nordic).
+flow-based limits from [JAO's publication tool](https://publicationtool.jao.eu/nordic), and weather forecasts from
+[Open-Meteo](https://open-meteo.com) (CC BY 4.0).
 
 | Dataset | Used for |
 |---|---|
@@ -29,12 +32,13 @@ and flow-based limits from [JAO's publication tool](https://publicationtool.jao.
 | `DayAheadPrices` | Quarter-hourly prices from 1 October 2025, averaged to hours |
 | `Forecasts_Hour` | Day-ahead forecasts of wind and solar power |
 | JAO `maxNetPos` | The largest import and export of each Nordic area and HVDC link under flow-based market coupling, from 30 October 2024 |
+| Open-Meteo previous model runs | Wind at 100 m, solar radiation and temperature forecast 48 hours ahead at 19 places in Denmark, Germany and Sweden, from 8 March 2024 |
 
 The data starts on 1 January 2023 and is stored in SQLite. SQL combines it into one table with one row per hour and area.
 
 ## Method
 
-**Models.** Ridge regression and LightGBM are each tested in three versions:
+**Models.** Ridge regression and LightGBM are tested with more and more inputs:
 
 - **Model A** uses the calendar and prices that are known before the auction. The risk measures are based on Ridge A.
 - **Model N** adds yesterday's prices in the same hour in DK1, DK2, Germany, NO2, SE3 and SE4.
@@ -44,8 +48,12 @@ The data starts on 1 January 2023 and is stored in SQLite. SQL combines it into 
   SE4 and the HVDC links from Denmark. They are published around 09:30, before the auction, and describe where the grid
   will limit trade tomorrow. Only LightGBM is used, because it can handle the missing values before 30 October 2024
   and still learn from 2023 and 2024.
-- **Model CB** is model C plus the weather forecasts. It is the most accurate model, but like model B it could not
-  have been traded on.
+- **Model CW** is model C plus Open-Meteo's forecasts of wind, solar radiation and temperature at 19 places in
+  Denmark, northern Germany and southern Sweden. Each value is the forecast made 48 hours before the hour, so even
+  for the last hour of the delivery day it comes from a model run that started at 18:00 UTC two days before and was
+  published hours before the auction. This was checked against single model runs. The archive starts in March 2024,
+  so only LightGBM is used.
+- **Model CB** is model C plus Energinet's weather forecasts. Like model B it could not have been traded on.
 - **Model B** also uses Energinet's day-ahead forecasts of wind and solar power. They are published at 18:00, six hours
   after the auction closes, so nobody could have traded on model B. It shows roughly what good weather data is worth.
 
@@ -73,7 +81,8 @@ Mean absolute error in EUR/MWh, on the same hours for every model:
 | Ridge N | Yes | 28.1 | 30.2 |
 | LightGBM N | Yes | 28.9 | 30.5 |
 | LightGBM C | Yes | 27.6 | 29.0 |
-| LightGBM C + weather | No | 23.3 | 24.4 |
+| LightGBM C + Open-Meteo weather | Yes | 21.0 | 22.4 |
+| LightGBM C + Energinet weather | No | 23.3 | 24.4 |
 | Ridge B | No | 27.0 | 29.4 |
 | LightGBM B | No | 24.0 | 25.4 |
 
@@ -88,8 +97,15 @@ The flow-based limits for the next day lower the error of LightGBM by another 4-
 model C was chosen, the gain was smaller: 0.5% in DK1 and 3% in DK2. The limits only show how far each area can trade on its own, not how
 the areas compete for the same grid capacity. The experiment below tests the full flow-based domain.
 
+Open-Meteo's weather forecasts lower the error of LightGBM C by 24% in DK1 and 23% in DK2. On the validation period,
+where the places and variables were chosen, the gain was 31% and 28%. Model CW is better than model C in every month
+of the test period, and a bootstrap over the days puts the gain at 5.4 to 7.5 EUR/MWh in DK1.
+It is also about 2 EUR/MWh better than the same model with Energinet's forecasts, although those are made later.
+With Danish places only, the Open-Meteo model was as good as Energinet's on the validation period,
+so the extra gain comes from the wind and sun in Germany and Sweden, which Energinet's Danish forecasts do not cover.
+
 The models are weakest when prices are extreme. In DK1 hours above 200 EUR/MWh, Ridge A has an error of 64.5,
-which is worse than the 56.9 of yesterday's price.
+which is worse than the 56.9 of yesterday's price. Only model CW does better, with 54.7.
 
 ### Optional experiment: the full flow-based domain
 
@@ -115,7 +131,8 @@ model D is not part of the main results.
 ![Error by month](figures/error_by_month.png)
 
 The errors are largest from September to November 2026, when prices rose sharply. The weather forecasts help in
-almost every month, but all models struggle when the price level changes.
+almost every month, but all models struggle when the price level changes. In November 2026 even model CW was only
+slightly better than yesterday's price.
 
 ![Error by hour of the day](figures/error_by_hour.png)
 
@@ -123,12 +140,14 @@ The errors are largest in the morning and evening peaks, when prices depend most
 
 ![Price and forecasts in one week](figures/forecast_week.png)
 
-The models follow the daily pattern but miss the price spikes, and they are slow to come down again when prices fall.
+Both models follow the daily pattern but miss the price spikes. When the price fell on 12 and 13 November,
+the model with weather forecasts came down sooner.
 
-![Feature importance of LightGBM C](figures/feature_importance.png)
+![Feature importance of LightGBM C + Open-Meteo](figures/feature_importance.png)
 
-Yesterday's German price is the single most useful input in DK1, ahead of DK1's own price. Of the flow-based limits,
-SE3, SE4 and DK1 matter most.
+Yesterday's German price is by far the most useful input in DK1. The wind in Lower Saxony and the German Bight
+matters as much as the wind in West Jutland and at Horns Rev, which fits with DK1 sharing its price with Germany
+in many hours.
 
 ### VaR backtest
 
@@ -158,8 +177,10 @@ Based on the 365 days up to 30 November 2026:
   It also does not test whether the bad days come in clusters. Expected Shortfall is not backtested.
 - **Flow-based data.** JAO only shows when a value was last changed. No value in the samples was changed after 12:00,
   but later corrections cannot be ruled out. The DK1-Germany border is not flow-based and only enters as an HVDC link.
-- **Missing inputs.** The models do not use weather forecasts from before 12:00, demand forecasts, fuel and CO2 prices
-  or outages.
+- **Weather data.** Open-Meteo's free API is for non-commercial use. Its best-match forecast combines several weather
+  models, and the mix can change over time. The places were chosen by hand, and the forecasts are of wind speed and
+  radiation, not of power production.
+- **Missing inputs.** The models do not use demand forecasts, fuel and CO2 prices or outages.
 - **Slow to adapt.** Prices rose sharply in November 2026, and in DK1 neither model A beat yesterday's price that month.
 
 ## Run it
@@ -188,7 +209,7 @@ python -m elpris.build
 pytest
 ```
 
-`elpris.build` downloads the data and creates `data/elpris.db`. The first time takes about ten minutes, mostly because
+`elpris.build` downloads the data from Energinet, JAO and Open-Meteo and creates `data/elpris.db`. The first time takes about ten minutes, mostly because
 JAO only allows two days per request. After that it only fetches the days since the last run, plus two days in case
 they were corrected, which takes seconds. Delete `data/elpris.db` to download everything again.
 If an API asks it to wait, it waits and tries again.
@@ -202,7 +223,7 @@ python -m elpris.backtest
 python -m elpris.plots
 ```
 
-`elpris.models` takes about eight minutes and saves all forecasts, which `elpris.plots` uses.
+`elpris.models` takes about ten minutes and saves all forecasts, which `elpris.plots` uses.
 `elpris.backtest` and `elpris.plots` save the figures. The test period is fixed,
 but the numbers can change slightly if Energinet corrects old data.
 

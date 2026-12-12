@@ -6,6 +6,8 @@ from pathlib import Path
 from elpris.database import DB_PATH, latest, query, run_script, save
 from elpris.fetch import fetch_dataset
 from elpris.jao import GO_LIVE, fetch_max_net_pos
+from elpris.weather import START as WEATHER_START
+from elpris.weather import fetch_weather
 
 SQL_DIR = Path(__file__).parents[2] / "sql"
 
@@ -14,7 +16,9 @@ SWITCH = "2025-10-01"  # Elspotprices ends and DayAheadPrices begins
 OVERLAP_DAYS = 2  # fetch the last days again, in case they were incomplete or corrected
 
 
-def first_day_to_fetch(table: str, column: str, start: str, db_path: Path = DB_PATH) -> str:
+def first_day_to_fetch(
+    table: str, column: str, start: str, db_path: Path = DB_PATH
+) -> str:
     """Start from the last stored day minus the overlap, or from start if there is no data yet."""
     last = latest(table, column, db_path)
     if last is None:
@@ -43,6 +47,12 @@ def build() -> None:
     first = first_day_to_fetch("maxNetPos", "dateTimeUtc", GO_LIVE)
     flow_based = fetch_max_net_pos(first, end).drop(columns=["id", "lastModifiedOn"])
     save(flow_based, "maxNetPos", key=["dateTimeUtc"])
+
+    first = first_day_to_fetch("weather_forecasts", "hour_utc", WEATHER_START)
+    weather = fetch_weather(
+        first, str(date.today() + timedelta(days=1))
+    )  # end is included
+    save(weather, "weather_forecasts", key=["hour_utc"])
 
     run_script(SQL_DIR / "create_prices.sql")
     run_script(SQL_DIR / "create_features.sql")

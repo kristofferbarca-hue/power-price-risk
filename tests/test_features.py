@@ -4,7 +4,7 @@ import pandas as pd
 
 from elpris.build import SQL_DIR
 from elpris.database import query, run_script, save
-from elpris.models import FLOW_BASED
+from elpris.models import FLOW_BASED, OPEN_METEO
 
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%S"
 DAY = "2025-10-26"  # 25 hours, because the clocks go back
@@ -55,6 +55,10 @@ def test_features_do_not_depend_on_future_prices(tmp_path):
     save(forecast, "Forecasts_Hour", ["HourUTC", "PriceArea", "ForecastType"], db_path)
     limits = flow_based_limits("2025-10-14T22:00", "2025-10-29T23:00")
     save(limits, "maxNetPos", ["dateTimeUtc"], db_path)
+    weather = pd.DataFrame(
+        {"hour_utc": dk1["hour_utc"], **{column: 5.0 for column in OPEN_METEO}}
+    )
+    save(weather, "weather_forecasts", ["hour_utc"], db_path)
     before = features_for_day(prices, db_path)
 
     # Change every price from DAY and onwards. The features must stay the same.
@@ -68,4 +72,5 @@ def test_features_do_not_depend_on_future_prices(tmp_path):
     assert before["price_1d"].notna().all()
     assert before["de_1d"].notna().all()
     assert (before["max_dk1"] == 100).all()  # the hourly average of the quarters
+    assert (before["wind_horns_rev"] == 5).all()
     pd.testing.assert_frame_equal(before, after)
