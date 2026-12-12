@@ -16,9 +16,9 @@ and Expected Shortfall (ES).
 - Adding Open-Meteo's weather forecasts from two days before gives the best model overall: LightGBM C + Open-Meteo
   is 36% better than yesterday's price in both areas, and better than the same model with Energinet's forecasts,
   which are published after the auction.
-- With the forecasts of LightGBM C + Open-Meteo, the VaR of a 10 MW position is about half as large as with Ridge A.
-  It passes a Kupiec test at 95% but fails at 99%, because the errors grew during 2026.
-  VaR based on Ridge A passes at both levels, and a simple historical simulation fails at 99%.
+- With the forecasts of LightGBM C + Open-Meteo, the VaR of a 10 MW position is much smaller than with Ridge A.
+  A VaR from the plain quantile of the last 365 days fails a Kupiec test at 99%, because the errors grew during 2026.
+  Scaling the past losses to the recent volatility fixes this: the scaled VaR passes at both 95% and 99%.
 
 ![Daily results and the 95% VaR limit](figures/var_backtest.png)
 
@@ -65,9 +65,12 @@ The test period is 426 days. Settings were chosen on January to September 2025, 
 
 **Risk.** The position buys 10 MW for every hour of the day in DK1 at a model's forecast and sells at the spot price,
 so the daily loss is the forecast error times 10 MWh. This is done for Ridge A, LightGBM C and LightGBM C + Open-Meteo.
-VaR for each day is a quantile of the losses on the 365 days before it. The comparison is a simple historical simulation,
-which uses daily price changes instead of forecast errors. A Kupiec test checks whether the number of days
-with a loss above VaR fits the chosen level.
+Two kinds of VaR are tested. The plain VaR for each day is a quantile of the losses on the 365 days before it.
+The filtered VaR first divides each past loss by the volatility of its day, takes the quantile of these standardised
+losses, and scales it back with the volatility known before the day. The volatility is an exponentially weighted
+average of past squared losses with decay 0.94, RiskMetrics' standard for daily data, chosen before looking at the
+test period. The comparison is a simple historical simulation, which uses daily price changes instead of forecast
+errors. A Kupiec test checks whether the number of days with a loss above VaR fits the chosen level.
 
 ## Results
 
@@ -165,48 +168,61 @@ in many hours.
 
 ### VaR backtest
 
-| Method | Level | Average VaR, EUR | Expected days above VaR | Actual days | Kupiec p-value |
-|---|---|---|---|---|---|
-| Ridge A errors | 95% | 9,199 | 21.3 | 19 | 0.603 |
-| Ridge A errors | 99% | 14,640 | 4.3 | 6 | 0.425 |
-| LightGBM C errors | 95% | 9,203 | 21.3 | 26 | 0.312 |
-| LightGBM C errors | 99% | 13,042 | 4.3 | 12 | 0.002 |
-| LightGBM C + Open-Meteo errors | 95% | 4,749 | 21.3 | 29 | 0.104 |
-| LightGBM C + Open-Meteo errors | 99% | 6,620 | 4.3 | 10 | 0.017 |
-| Historical simulation | 95% | 12,175 | 21.3 | 27 | 0.223 |
-| Historical simulation | 99% | 17,725 | 4.3 | 11 | 0.006 |
+| Forecast | VaR | Level | Average VaR, EUR | Expected days above VaR | Actual days | Kupiec p-value |
+|---|---|---|---|---|---|---|
+| Ridge A | Plain | 95% | 9,202 | 21.3 | 20 | 0.770 |
+| Ridge A | Plain | 99% | 14,689 | 4.3 | 5 | 0.726 |
+| Ridge A | Filtered | 95% | 10,704 | 21.3 | 15 | 0.140 |
+| Ridge A | Filtered | 99% | 18,870 | 4.3 | 1 | 0.056 |
+| LightGBM C | Plain | 95% | 9,247 | 21.3 | 29 | 0.104 |
+| LightGBM C | Plain | 99% | 13,813 | 4.3 | 9 | 0.045 |
+| LightGBM C | Filtered | 95% | 10,640 | 21.3 | 21 | 0.947 |
+| LightGBM C | Filtered | 99% | 16,878 | 4.3 | 5 | 0.726 |
+| LightGBM C + Open-Meteo | Plain | 95% | 4,823 | 21.3 | 24 | 0.556 |
+| LightGBM C + Open-Meteo | Plain | 99% | 6,825 | 4.3 | 9 | 0.045 |
+| **LightGBM C + Open-Meteo** | **Filtered** | 95% | 6,374 | 21.3 | 15 | 0.140 |
+| **LightGBM C + Open-Meteo** | **Filtered** | 99% | 8,896 | 4.3 | 4 | 0.898 |
+| Historical simulation | Plain | 95% | 12,175 | 21.3 | 27 | 0.223 |
+| Historical simulation | Plain | 99% | 17,725 | 4.3 | 11 | 0.006 |
+| Historical simulation | Filtered | 95% | 13,261 | 21.3 | 23 | 0.709 |
+| Historical simulation | Filtered | 99% | 20,417 | 4.3 | 5 | 0.726 |
 
 A p-value below 0.05 means that the number of days above VaR does not fit the level.
 
-A better forecast gives a much smaller VaR: with LightGBM C + Open-Meteo it is about half of the VaR with Ridge A.
-But the 99% VaR is broken on 10 days instead of the expected 4.3. The errors of this model grew through the test period,
-from a standard deviation of about 2,800 EUR per day in mid-2025 to 7,900 at the end of 2026, when prices rose.
-A VaR from the last 365 days is then based mostly on calmer days and comes out too low. The days above VaR are spread
-over the whole period, with more of them towards the end. LightGBM C fails at 99% for the same reason. Ridge A passes,
-as its errors are larger and change less over time. A VaR that reacts faster, for example by scaling the past errors
-with their recent volatility, could fix this, but it has not been tested.
+A better forecast gives a much smaller VaR: with LightGBM C + Open-Meteo the plain VaR is about half of the VaR with
+Ridge A. But the plain 99% VaR is broken on 9 days instead of the expected 4.3. The errors of this model grew through
+the test period, from a standard deviation of about 2,800 EUR per day in mid-2025 to 7,900 at the end of 2026, when
+prices rose. A plain VaR from the last 365 days is then based mostly on calmer days and comes out too low.
+LightGBM C and the historical simulation fail at 99% for the same reason.
 
-The figure at the top shows the backtest for LightGBM C + Open-Meteo.
+The filtered VaR follows the volatility and passes for every forecast. For LightGBM C + Open-Meteo it is still only
+half to 60% of the filtered VaR with Ridge A, so the better forecast also means less risk. At 95% it is broken on 15 days
+instead of 21.3, which is a little cautious but not rejected. For Ridge A it is too cautious at 99%, with a single day
+above VaR. The decay was also checked on the validation period, January to September 2025, where the filtered VaR
+passed for all forecasts. Moving the weekly retraining by a few days changes the number of days above the plain 99% VaR
+by one or two, which shows how few days the test at 99% rests on.
+
+The figure at the top shows the filtered backtest for LightGBM C + Open-Meteo.
 
 ### Risk at the end of the test period
 
-Based on the 365 days up to 30 November 2026, in EUR per day:
+In EUR per day. The plain numbers are based on the 365 days up to 30 November 2026. The filtered numbers are for
+1 December 2026 and scaled to the volatility at the end of November, which was high:
 
-| Forecast | Average result | VaR 95% | ES 95% | VaR 99% | ES 99% |
-|---|---|---|---|---|---|
-| Ridge A | 2,310 | 8,216 | 12,524 | 15,580 | 17,672 |
-| LightGBM C | 1,317 | 10,881 | 13,660 | 16,442 | 18,329 |
-| LightGBM C + Open-Meteo | 2,155 | 4,964 | 7,145 | 7,723 | 10,481 |
-
-Given the backtest, the 99% numbers for the LightGBM models are probably too low.
+| Forecast | Average result | Plain VaR 99% | Plain ES 99% | Filtered VaR 95% | Filtered ES 95% | Filtered VaR 99% | Filtered ES 99% |
+|---|---|---|---|---|---|---|---|
+| Ridge A | 2,279 | 15,774 | 18,063 | 14,597 | 19,659 | 21,392 | 26,587 |
+| LightGBM C | 1,211 | 16,323 | 19,458 | 17,623 | 22,275 | 26,858 | 29,128 |
+| LightGBM C + Open-Meteo | 2,044 | 8,080 | 11,700 | 10,346 | 14,233 | 15,905 | 18,034 |
 
 ## Limitations
 
 - **The fixed price is not a market price.** All three models forecast too low on average in the last year, as prices
-  rose, so the buyer earns 1,300 to 2,300 EUR per day on paper. This is a model error and not a trading profit.
+  rose, so the buyer earns 1,200 to 2,300 EUR per day on paper. This is a model error and not a trading profit.
   It also makes the VaR lower.
 - **Few extreme days.** At 99%, only about four days above VaR are expected, so the Kupiec test is weak.
   It also does not test whether the bad days come in clusters. Expected Shortfall is not backtested.
+  The filtered VaR uses one fixed decay and assumes that the standardised losses have the same distribution over time.
 - **Flow-based data.** JAO only shows when a value was last changed. No value in the samples was changed after 12:00,
   but later corrections cannot be ruled out. The DK1-Germany border is not flow-based and only enters as an HVDC link.
 - **Weather data.** Open-Meteo's free API is for non-commercial use. Its best-match forecast combines several weather

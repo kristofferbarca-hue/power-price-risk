@@ -7,7 +7,15 @@ import pandas as pd
 from scipy.stats import binom, chi2
 
 from elpris.baseline import TEST_END, TEST_START
-from elpris.risk import AREA, RISK_MODELS, WINDOW, daily_losses, forecast_hours
+from elpris.risk import (
+    AREA,
+    RISK_MODELS,
+    START,
+    WINDOW,
+    daily_losses,
+    ewma_volatility,
+    forecast_hours,
+)
 
 FIGURE_PATH = Path(__file__).parents[2] / "figures" / "var_backtest.png"
 FIGURE_MODEL = "lightgbm_cw"
@@ -21,6 +29,16 @@ NAMES = {
 def rolling_var(losses: pd.Series, level: float, window: int = WINDOW) -> pd.Series:
     """Value at Risk for each day, based only on the losses of the days before it."""
     return losses.rolling(window).quantile(level).shift(1)
+
+
+def filtered_var(losses: pd.Series, level: float, window: int = WINDOW) -> pd.Series:
+    """VaR for each day that follows the recent volatility.
+
+    The losses are divided by the volatility known before each day. The rolling quantile of these
+    standardised losses is then scaled back with the volatility of the day itself.
+    """
+    volatility = ewma_volatility(losses)
+    return rolling_var(losses / volatility, level, window) * volatility
 
 
 def kupiec_p_value(exceedances: int, days: int, level: float) -> float:
@@ -60,7 +78,13 @@ def plot_backtest(
         color="#ec4647",
         label=f"Loss above VaR ({exceeded.sum()} of {len(losses)} days)",
     )
-    axis.plot(days, limit, color="#257de0", linewidth=2, label="95% VaR limit")
+    axis.plot(
+        days,
+        limit,
+        color="#257de0",
+        linewidth=2,
+        label="95% VaR limit, scaled to recent volatility",
+    )
 
     axis.axhline(0, color="#666666", linewidth=0.8)
     axis.grid(axis="y", color="#e5e5e5", linewidth=0.8)
@@ -78,9 +102,7 @@ def plot_backtest(
 
 
 if __name__ == "__main__":
-    # The first test day needs a full window of earlier forecast errors.
-    start = str((pd.Timestamp(TEST_START) - pd.Timedelta(days=WINDOW)).date())
-    hours = forecast_hours(start, TEST_END)
+    hours = forecast_hours(START, TEST_END)
     hours["yesterday"] = hours[
         "price_1d"
     ]  # historical simulation: past daily price changes
@@ -88,24 +110,26 @@ if __name__ == "__main__":
     rows = []
     for model in [*RISK_MODELS, "yesterday"]:
         losses = daily_losses(hours, model)
-        for level in [0.95, 0.99]:
-            var = rolling_var(losses, level)[TEST_START:]
-            exceeded = losses[TEST_START:] > var
-            rows.append(
-                {
-                    "model": model,
-                    "level": level,
-                    "average_var": round(var.mean()),
-                    "days": len(var),
-                    "expected": round(len(var) * (1 - level), 1),
-                    "exceeded": exceeded.sum(),
-                    "p_value": round(
-                        kupiec_p_value(exceeded.sum(), len(var), level), 3
-                    ),
-                }
-            )
+        for method, var_of in [("plain", rolling_var), ("filtered", filtered_var)]:
+            for level in [0.95, 0.99]:
+                var = var_of(losses, level)[TEST_START:]
+                exceeded = losses[TEST_START:] > var
+                rows.append(
+                    {
+                        "model": model,
+                        "method": method,
+                        "level": level,
+                        "average_var": round(var.mean()),
+                        "days": len(var),
+                        "expected": round(len(var) * (1 - level), 1),
+                        "exceeded": exceeded.sum(),
+                        "p_value": round(
+                            kupiec_p_value(exceeded.sum(), len(var), level), 3
+                        ),
+                    }
+                )
     print(pd.DataFrame(rows).to_string(index=False))
 
     losses = daily_losses(hours, FIGURE_MODEL)
-    plot_backtest(losses[TEST_START:], rolling_var(losses, 0.95)[TEST_START:])
+    plot_backtest(losses[TEST_START:], filtered_var(losses, 0.95)[TEST_START:])
     print(f"Saved {FIGURE_PATH.name}")

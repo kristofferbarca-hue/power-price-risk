@@ -3,7 +3,7 @@
 import pandas as pd
 import pytest
 
-from elpris.backtest import kupiec_p_value, rolling_var
+from elpris.backtest import filtered_var, kupiec_p_value, rolling_var
 
 
 def test_var_does_not_use_the_loss_of_the_same_day():
@@ -22,3 +22,13 @@ def test_kupiec_p_value():
     assert kupiec_p_value(5, 100, 0.95) == pytest.approx(1)
     assert kupiec_p_value(10, 100, 0.95) == pytest.approx(0.042, abs=0.001)
     assert kupiec_p_value(0, 100, 0.95) == pytest.approx(0.0014, abs=0.0001)
+
+
+def test_filtered_var_does_not_use_the_loss_of_the_same_day():
+    losses = pd.Series([1.0, -1.0] * 10 + [5.0])
+    changed = losses.copy()
+    changed.iloc[-1] = 1000.0
+
+    var = filtered_var(losses, level=0.9, window=10)
+    assert var.iloc[-1] == filtered_var(changed, level=0.9, window=10).iloc[-1]
+    assert var.iloc[-1] > 0
