@@ -9,6 +9,7 @@ from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 from elpris.baseline import TEST_END, TEST_START, mae_by_level
 from elpris.database import DB_PATH, query
+from elpris.holidays import HOLIDAYS, add_holidays
 
 CALENDAR = ["weekday", "month"]
 PRICES = ["price_1d", "price_2d", "price_7d", "mean_1d", "low_1d", "high_1d"]
@@ -65,7 +66,8 @@ MODELS = {
     "ridge_b": (make_ridge, CALENDAR + PRICES + WEATHER, RIDGE_GROUPS),
     "lightgbm_a": (make_lightgbm, ["hour"] + CALENDAR + PRICES, TREE_GROUPS),
     "lightgbm_b": (make_lightgbm, ["hour"] + CALENDAR + PRICES + WEATHER, TREE_GROUPS),
-    "ridge_n": (make_ridge, CALENDAR + PRICES + NEIGHBOURS, RIDGE_GROUPS),
+    # Holidays help Ridge, while LightGBM finds them from yesterday's low prices
+    "ridge_n": (make_ridge, CALENDAR + PRICES + NEIGHBOURS + HOLIDAYS, RIDGE_GROUPS),
     "lightgbm_n": (make_lightgbm, ["hour"] + CALENDAR + PRICES + NEIGHBOURS, TREE_GROUPS),
     # LightGBM handles the missing flow-based values, so it can still learn from 2023 and 2024
     "lightgbm_c": (
@@ -110,7 +112,7 @@ def walk_forward(
 if __name__ == "__main__":
     # The same hours for every model. Flow-based values may be missing before the test period.
     required = CALENDAR + PRICES + WEATHER + NEIGHBOURS
-    data = query("SELECT * FROM features").dropna(subset=required)
+    data = add_holidays(query("SELECT * FROM features").dropna(subset=required))
     test = data[(data["hour_dk"] >= TEST_START) & (data["hour_dk"] < TEST_END)]
 
     results = test[["hour_utc", "hour_dk", "area", "price_eur"]].copy()

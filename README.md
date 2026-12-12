@@ -39,6 +39,7 @@ The data starts on 1 January 2023 and is stored in SQLite. SQL combines it into 
 - **Model A** uses the calendar and prices that are known before the auction. The risk measures are based on Ridge A.
 - **Model N** adds yesterday's prices in the same hour in DK1, DK2, Germany, NO2, SE3 and SE4.
   Congestion on the borders moves Danish prices, and these prices are known before the auction.
+  Ridge N also knows whether the day, or the day before, is a holiday in Denmark or Germany.
 - **Model C** adds JAO's flow-based limits for the delivery day: the largest import and export of DK1, DK2, NO2, SE3,
   SE4 and the HVDC links from Denmark. They are published around 09:30, before the auction, and describe where the grid
   will limit trade tomorrow. Only LightGBM is used, because it can handle the missing values before 30 October 2024
@@ -69,7 +70,7 @@ Mean absolute error in EUR/MWh, on the same hours for every model:
 | Yesterday's price | Yes | 32.7 | 34.8 |
 | Ridge A | Yes | 29.4 | 31.4 |
 | LightGBM A | Yes | 29.5 | 31.2 |
-| Ridge N | Yes | 28.1 | 30.3 |
+| Ridge N | Yes | 28.1 | 30.2 |
 | LightGBM N | Yes | 28.9 | 30.5 |
 | LightGBM C | Yes | 27.6 | 29.0 |
 | LightGBM C + weather | No | 23.3 | 24.4 |
@@ -79,6 +80,10 @@ Mean absolute error in EUR/MWh, on the same hours for every model:
 The neighbouring prices help a little. On the validation period they only helped LightGBM,
 so the larger gain for Ridge in the test period should be read with care.
 They describe where the borders were congested yesterday, not where they will be tomorrow.
+Holidays lower the error of Ridge N on holidays and the days after them, from 26.7 to 25.1 in DK1 and from 28.4 to 25.6
+in DK2. There are only 18 such days in the test period, so the total error hardly changes. LightGBM did not gain
+from holidays on the validation period, as it finds them from yesterday's low prices. Longer price averages and
+forecasting the change from yesterday's average did not help either model.
 The flow-based limits for the next day lower the error of LightGBM by another 4-5%. On the validation period, where
 model C was chosen, the gain was smaller: 0.5% in DK1 and 3% in DK2. The limits only show how far each area can trade on its own, not how
 the areas compete for the same grid capacity. The experiment below tests the full flow-based domain.

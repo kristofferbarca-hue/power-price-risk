@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from elpris.holidays import add_holidays
 from elpris.models import FLOW_BASED, MODELS, NEIGHBOURS, PRICES, walk_forward
 
 
@@ -24,6 +25,7 @@ def test_forecasts_do_not_depend_on_future_prices(name):
     data["weekday"] = days.day_of_week
     data["month"] = days.month
     data["price_eur"] = data["price_1d"] + rng.normal(0, 5, len(days))
+    data = add_holidays(data)
     before = walk_forward(data, make_model, columns, groups, "2025-05-01", "2025-05-08")
 
     # Change every price from the first forecast day. The forecasts must stay the same.
