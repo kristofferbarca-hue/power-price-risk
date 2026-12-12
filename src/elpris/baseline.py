@@ -46,7 +46,9 @@ def mae_by_level(forecasts: pd.DataFrame, model: str) -> pd.DataFrame:
     error = (forecasts["price_eur"] - forecasts[model]).abs()
     level = pd.cut(forecasts["price_eur"], LEVELS, right=False, labels=LEVEL_NAMES)
 
-    table = error.groupby([level.astype(str), area]).mean().unstack().reindex(LEVEL_NAMES)
+    table = (
+        error.groupby([level.astype(str), area]).mean().unstack().reindex(LEVEL_NAMES)
+    )
     table.loc["total"] = error.groupby(area).mean()
     return table
 

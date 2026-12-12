@@ -20,6 +20,7 @@ COLORS = {
     "ridge_a": "#257de0",
     "lightgbm_c": "#f47230",
     "lightgbm_cw": "#6a3d9a",
+    "lightgbm_gas": "#d6336c",
     "lightgbm_cb": "#00b894",
 }
 NAMES = {
@@ -28,9 +29,17 @@ NAMES = {
     "ridge_a": "Ridge A",
     "lightgbm_c": "LightGBM C",
     "lightgbm_cw": "LightGBM C + Open-Meteo weather",
+    "lightgbm_gas": "LightGBM C + Open-Meteo + gas and CO2",
     "lightgbm_cb": "LightGBM C + Energinet weather (after the auction)",
 }
-COMPARED = ["yesterday", "ridge_a", "lightgbm_c", "lightgbm_cw", "lightgbm_cb"]
+COMPARED = [
+    "yesterday",
+    "ridge_a",
+    "lightgbm_c",
+    "lightgbm_cw",
+    "lightgbm_gas",
+    "lightgbm_cb",
+]
 
 
 def new_figure(title: str, ylabel: str, width: float = 10):
@@ -51,12 +60,16 @@ def save(figure, name: str) -> None:
     print(f"Saved {name}")
 
 
-def plot_error_by(hours: pd.DataFrame, group: pd.Series, title: str, xlabel: str, name: str):
+def plot_error_by(
+    hours: pd.DataFrame, group: pd.Series, title: str, xlabel: str, name: str
+):
     """Mean absolute error of each model, grouped by group."""
     figure, axis = new_figure(title, "MAE, EUR/MWh")
     for model in COMPARED:
         error = (hours[model] - hours["price_eur"]).abs().groupby(group).mean()
-        axis.plot(error.index, error, color=COLORS[model], linewidth=2, label=NAMES[model])
+        axis.plot(
+            error.index, error, color=COLORS[model], linewidth=2, label=NAMES[model]
+        )
     axis.set_xlabel(xlabel)
     axis.set_ylim(bottom=0)
     axis.legend(frameon=False, loc="upper left")
@@ -70,29 +83,38 @@ def plot_week(hours: pd.DataFrame, first_day: str) -> None:
     week = hours[(days >= first_day) & (days < last_day)].sort_values("hour_utc")
     times = pd.to_datetime(week["hour_utc"])
 
-    figure, axis = new_figure(f"Price and forecasts in {AREA}, week from {first_day}", "EUR/MWh")
-    for model in ["price_eur", "lightgbm_c", "lightgbm_cw"]:
+    figure, axis = new_figure(
+        f"Price and forecasts in {AREA}, week from {first_day}", "EUR/MWh"
+    )
+    for model in ["price_eur", "lightgbm_c", "lightgbm_cw", "lightgbm_gas"]:
         width = 2.5 if model == "price_eur" else 1.5
-        axis.plot(times, week[model], color=COLORS[model], linewidth=width, label=NAMES[model])
+        axis.plot(
+            times, week[model], color=COLORS[model], linewidth=width, label=NAMES[model]
+        )
     axis.legend(frameon=False, loc="upper right")
     save(figure, "forecast_week.png")
 
 
-def plot_importance() -> None:
-    """The 15 features LightGBM C + Open-Meteo gains most from, trained on all days before the test end."""
-    make_model, columns, _ = MODELS["lightgbm_cw"]
-    data = query(f"SELECT * FROM features WHERE area = '{AREA}' AND hour_dk < '{TEST_END}'")
+def plot_importance(model_name: str, path: str) -> None:
+    """The 15 features a LightGBM model gains most from, trained on all days before the test end."""
+    make_model, columns, _ = MODELS[model_name]
+    data = query(
+        f"SELECT * FROM features WHERE area = '{AREA}' AND hour_dk < '{TEST_END}'"
+    )
     data = data.dropna(subset=["price_eur", "price_7d"])
-    model = make_model().set_params(importance_type="gain").fit(data[columns], data["price_eur"])
-    gain = pd.Series(model.feature_importances_, columns)
+    model = make_model()
+    trees = getattr(model, "model", model)  # the gas model wraps its LightGBM
+    trees.set_params(importance_type="gain")
+    model.fit(data[columns], data["price_eur"])
+    gain = pd.Series(trees.feature_importances_, columns)
     top = (gain / gain.sum()).nlargest(15).sort_values()
 
-    figure, axis = new_figure(f"What LightGBM C + Open-Meteo uses in {AREA}", "", width=8)
-    axis.barh(top.index, top * 100, color=COLORS["lightgbm_cw"], height=0.7)
+    figure, axis = new_figure(f"What {NAMES[model_name]} uses in {AREA}", "", width=8)
+    axis.barh(top.index, top * 100, color=COLORS[model_name], height=0.7)
     axis.grid(axis="y", visible=False)
     axis.grid(axis="x", color=GRID, linewidth=0.8)
     axis.set_xlabel("Share of the total gain, %")
-    save(figure, "feature_importance.png")
+    save(figure, path)
 
 
 if __name__ == "__main__":
@@ -105,9 +127,12 @@ if __name__ == "__main__":
     save(figure, "error_by_month.png")
 
     hour = hours["hour_dk"].str[11:13].astype(int)
-    figure, axis = plot_error_by(hours, hour, f"Error by hour of the day in {AREA}", "Hour", "")
+    figure, axis = plot_error_by(
+        hours, hour, f"Error by hour of the day in {AREA}", "Hour", ""
+    )
     axis.set_xticks(range(0, 24, 3))
     save(figure, "error_by_hour.png")
 
     plot_week(hours, "2026-11-09")
-    plot_importance()
+    plot_importance("lightgbm_cw", "feature_importance.png")
+    plot_importance("lightgbm_gas", "feature_importance_gas.png")

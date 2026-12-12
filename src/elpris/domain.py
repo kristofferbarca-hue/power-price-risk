@@ -10,7 +10,9 @@ import numpy as np
 import pandas as pd
 
 MIN_PTDF = 0.01  # smaller PTDFs would give almost unlimited and noisy limits
-SIGNIFICANT = 0.05  # a constraint matters for an area if its PTDF is at least this large
+SIGNIFICANT = (
+    0.05  # a constraint matters for an area if its PTDF is at least this large
+)
 AREAS = ["DK1", "DK2"]
 COMPETITORS = {"DK1": ["SE3", "NO2", "DK2"], "DK2": ["SE4", "SE3", "DK1"]}
 # Trade between two areas, or between an area and the HVDC link to Germany or the Netherlands
@@ -34,7 +36,11 @@ def largest_trade(ram: np.ndarray, ptdf: np.ndarray) -> float:
 def time_step_features(rows: pd.DataFrame) -> dict:
     """All features for the constraints of one time step."""
     ram = rows["ram"].to_numpy()
-    ptdf = {column[5:]: rows[column].to_numpy() for column in rows if column.startswith("ptdf_")}
+    ptdf = {
+        column[5:]: rows[column].to_numpy()
+        for column in rows
+        if column.startswith("ptdf_")
+    }
     features = {}
 
     for area in AREAS:
@@ -44,7 +50,9 @@ def time_step_features(rows: pd.DataFrame) -> dict:
 
         matters = np.abs(ptdf[area]) >= SIGNIFICANT
         features[f"constraints_{area}"] = int(matters.sum())
-        features[f"min_ram_{area}"] = float(ram[matters].min()) if matters.any() else np.nan
+        features[f"min_ram_{area}"] = (
+            float(ram[matters].min()) if matters.any() else np.nan
+        )
         for other in COMPETITORS[area]:
             # Constraints that both areas load compete for the same capacity
             shared = matters & (np.abs(ptdf[other]) >= SIGNIFICANT)

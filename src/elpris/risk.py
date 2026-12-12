@@ -1,4 +1,4 @@
-"""Value at Risk and Expected Shortfall for a 10 MW position: python -m elpris.risk"""
+"""Value at Risk and Expected Shortfall for 10 MW positions: python -m elpris.risk"""
 
 import numpy as np
 import pandas as pd
@@ -13,7 +13,11 @@ RISK_MODELS = [
     "ridge_a",
     "lightgbm_c",
     "lightgbm_cw",
+    "lightgbm_gas",
 ]  # the position is bought at each of these forecasts
+# A buyer pays the forecast for every hour and sells at spot, so the buyer loses when the price
+# ends below the forecast. A seller has the opposite position and loses when the price ends above it.
+SIDES = {"buyer": 1, "seller": -1}
 LAMBDA = (
     0.94  # RiskMetrics' decay for daily data, chosen before looking at the test period
 )
@@ -22,12 +26,12 @@ LAMBDA = (
 START = str((pd.Timestamp(TEST_START) - pd.Timedelta(weeks=60)).date())
 
 
-def daily_losses(hours: pd.DataFrame, model: str) -> pd.Series:
-    """Loss in EUR per day when we buy at the forecast and sell at the spot price.
+def daily_losses(hours: pd.DataFrame, model: str, side: str = "buyer") -> pd.Series:
+    """Loss in EUR per day for 10 MW bought (buyer) or sold (seller) at the forecast and settled at spot.
 
     A positive number is a loss. Summing the hours also handles days with 23 or 25 hours.
     """
-    loss = (hours[model] - hours["price_eur"]) * MW
+    loss = SIDES[side] * (hours[model] - hours["price_eur"]) * MW
     return loss.groupby(hours["hour_dk"].str[:10]).sum()
 
 
@@ -84,17 +88,22 @@ if __name__ == "__main__":
 
     rows = []
     for name in RISK_MODELS:
-        losses = daily_losses(hours, name)
-        last_year = losses.iloc[-WINDOW:]
-        row = {"model": name, "average result": round(-last_year.mean())}
-        for level in [0.95, 0.99]:
-            row[f"VaR {level:.0%}"] = round(value_at_risk(last_year, level))
-            row[f"ES {level:.0%}"] = round(expected_shortfall(last_year, level))
-        for level in [0.95, 0.99]:
-            var, shortfall = filtered_risk(losses, level)
-            row[f"filtered VaR {level:.0%}"] = round(var)
-            row[f"filtered ES {level:.0%}"] = round(shortfall)
-        rows.append(row)
+        for side in SIDES:
+            losses = daily_losses(hours, name, side)
+            last_year = losses.iloc[-WINDOW:]
+            row = {
+                "model": name,
+                "side": side,
+                "average result": round(-last_year.mean()),
+            }
+            for level in [0.95, 0.99]:
+                row[f"VaR {level:.0%}"] = round(value_at_risk(last_year, level))
+                row[f"ES {level:.0%}"] = round(expected_shortfall(last_year, level))
+            for level in [0.95, 0.99]:
+                var, shortfall = filtered_risk(losses, level)
+                row[f"filtered VaR {level:.0%}"] = round(var)
+                row[f"filtered ES {level:.0%}"] = round(shortfall)
+            rows.append(row)
 
     print(
         f"{WINDOW} days from {last_year.index[0]} to {last_year.index[-1]}, EUR per day"

@@ -39,6 +39,9 @@ def test_loss_when_the_price_ends_below_the_forecast():
     # 10 MW x (10 + 5) EUR is a loss. The next day earns 10 MW x 10 EUR, so the loss is negative.
     assert losses.tolist() == [150.0, -100.0]
 
+    # The seller has the opposite position, so the first day earns and the second loses.
+    assert daily_losses(hours, "forecast", "seller").tolist() == [-150.0, 100.0]
+
 
 def test_volatility_does_not_use_the_loss_of_the_same_day():
     losses = pd.Series([1.0, -1.0, 1.0, -1.0])

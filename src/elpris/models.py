@@ -1,5 +1,6 @@
 """Walk-forward test of the models against the baseline: python -m elpris.models"""
 
+import numpy as np
 import pandas as pd
 from joblib import Parallel, delayed
 from lightgbm import LGBMRegressor
@@ -60,9 +61,13 @@ def make_ridge():
     return make_pipeline(columns, Ridge(alpha=1))
 
 
-def make_lightgbm():
-    """Decision trees that minimise the absolute error, the same measure we report."""
-    return LGBMRegressor(
+def make_lightgbm(half_life_days: float | None = None):
+    """Decision trees that minimise the absolute error, the same measure we report.
+
+    With half_life_days, a training day counts half as much for every half_life_days it is older
+    than the last training day, so the model follows recent price levels more closely.
+    """
+    model = LGBMRegressor(
         objective="mae",
         n_estimators=400,
         learning_rate=0.03,
@@ -72,11 +77,40 @@ def make_lightgbm():
         n_jobs=1,
         verbose=-1,
     )
+    model.half_life_days = half_life_days
+    return model
+
+
+class RelativeToGasCost:
+    """LightGBM that forecasts the price divided by the cost of a gas plant, then multiplies back.
+
+    Trees cannot forecast outside the prices they were trained on. Scaled by the gas plant cost,
+    a price level that is new, because gas or CO2 became dearer, can still look like the past.
+    """
+
+    def __init__(self):
+        self.model = make_lightgbm()
+
+    def fit(self, X: pd.DataFrame, y: pd.Series) -> "RelativeToGasCost":
+        self.model.fit(X, y / X["gas_plant_cost"])
+        return self
+
+    def predict(self, X: pd.DataFrame) -> np.ndarray:
+        return self.model.predict(X) * X["gas_plant_cost"].to_numpy()
+
+
+def recency_weights(dates: pd.Series, half_life_days: float) -> np.ndarray:
+    """Weight 1 on the last day, 0.5 one half-life before it, 0.25 two half-lives before, and so on."""
+    days = pd.to_datetime(dates.str[:10])
+    age = (days.max() - days).dt.days.to_numpy()
+    return 0.5 ** (age / half_life_days)
 
 
 # Ridge needs one model per hour. LightGBM learns the differences from the hour column.
 RIDGE_GROUPS = ["area", "hour"]
 TREE_GROUPS = ["area"]
+FUELS = ["gas_eur", "co2_eur", "gas_plant_cost"]  # known two days before delivery
+
 MODELS = {
     "ridge_a": (make_ridge, CALENDAR + PRICES, RIDGE_GROUPS),
     "ridge_b": (make_ridge, CALENDAR + PRICES + WEATHER, RIDGE_GROUPS),
@@ -99,6 +133,12 @@ MODELS = {
     "lightgbm_cw": (
         make_lightgbm,
         ["hour"] + CALENDAR + PRICES + NEIGHBOURS + FLOW_BASED + OPEN_METEO,
+        TREE_GROUPS,
+    ),
+    # Model CW plus gas and CO2 prices, forecasting the price relative to the gas plant cost
+    "lightgbm_gas": (
+        RelativeToGasCost,
+        ["hour"] + CALENDAR + PRICES + NEIGHBOURS + FLOW_BASED + OPEN_METEO + FUELS,
         TREE_GROUPS,
     ),
     # Model C plus Energinet's forecasts from after the auction: shows what better weather data is worth
@@ -126,7 +166,13 @@ def fit_and_predict(
     make_model, columns: list[str], past: pd.DataFrame, rows: pd.DataFrame
 ) -> pd.Series:
     """Train one model on the past and forecast the rows."""
-    model = make_model().fit(past[columns], past["price_eur"])
+    model = make_model()
+    half_life = getattr(model, "half_life_days", None)
+    if half_life:
+        weights = recency_weights(past["hour_dk"], half_life)
+        model.fit(past[columns], past["price_eur"], sample_weight=weights)
+    else:
+        model.fit(past[columns], past["price_eur"])
     return pd.Series(model.predict(rows[columns]), rows.index)
 
 
@@ -146,7 +192,7 @@ def walk_forward(
     core and a fixed seed, so the forecasts are the same whatever n_jobs is.
     """
     day = data["hour_dk"].str[:10]
-    data = data[[*dict.fromkeys(groups + columns), "price_eur"]]
+    data = data[[*dict.fromkeys(groups + columns), "hour_dk", "price_eur"]]
 
     def tasks():
         # A generator, so only the tasks waiting for a free core are kept in memory

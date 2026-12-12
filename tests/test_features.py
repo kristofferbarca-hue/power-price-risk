@@ -59,6 +59,11 @@ def test_features_do_not_depend_on_future_prices(tmp_path):
         {"hour_utc": dk1["hour_utc"], **{column: 5.0 for column in OPEN_METEO}}
     )
     save(weather, "weather_forecasts", ["hour_utc"], db_path)
+    days = pd.date_range("2025-10-10", "2025-10-30").strftime("%Y-%m-%d")
+    gas = pd.DataFrame({"day": days, "gas_eur": 30.0})
+    save(gas, "gas_prices", ["day"], db_path)
+    co2 = pd.DataFrame({"day": ["2025-10-20", "2025-10-23"], "co2_eur": [70.0, 80.0]})
+    save(co2, "co2_auctions", ["day"], db_path)
     before = features_for_day(prices, db_path)
 
     # Change every price from DAY and onwards. The features must stay the same.
@@ -66,6 +71,15 @@ def test_features_do_not_depend_on_future_prices(tmp_path):
     # Limits for DAY are published before its auction, but the next day's limits are not.
     limits.loc[limits["dateTimeUtc"] >= NEXT_DAY_UTC, "max_DK1"] = 9999.0
     save(limits, "maxNetPos", ["dateTimeUtc"], db_path)
+    # Gas and CO2 prices from the day before DAY are not known before the bids on Viking Link
+    gas.loc[gas["day"] >= "2025-10-25", "gas_eur"] = 9999.0
+    save(gas, "gas_prices", ["day"], db_path)
+    save(
+        pd.DataFrame({"day": ["2025-10-25"], "co2_eur": [9999.0]}),
+        "co2_auctions",
+        ["day"],
+        db_path,
+    )
     after = features_for_day(prices, db_path)
 
     assert len(before) == 25
@@ -73,4 +87,6 @@ def test_features_do_not_depend_on_future_prices(tmp_path):
     assert before["de_1d"].notna().all()
     assert (before["max_dk1"] == 100).all()  # the hourly average of the quarters
     assert (before["wind_horns_rev"] == 5).all()
+    assert (before["gas_eur"] == 30).all()
+    assert (before["co2_eur"] == 80).all()  # the last auction, three days before DAY
     pd.testing.assert_frame_equal(before, after)

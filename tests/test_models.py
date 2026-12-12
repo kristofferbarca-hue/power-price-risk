@@ -11,6 +11,8 @@ from elpris.models import (
     NEIGHBOURS,
     OPEN_METEO,
     PRICES,
+    RelativeToGasCost,
+    recency_weights,
     walk_forward,
 )
 
@@ -61,3 +63,21 @@ def test_forecasts_do_not_depend_on_the_number_of_cores():
     )
 
     pd.testing.assert_series_equal(one.sort_index(), all_cores.sort_index())
+
+
+def test_recency_weights_halve_every_half_life():
+    dates = pd.Series(
+        ["2025-01-01T05:00:00", "2025-03-02T00:00:00", "2025-05-01T23:00:00"]
+    )
+    # 120 and 60 days before the last day, with a half-life of 60 days
+    assert recency_weights(dates, 60).tolist() == pytest.approx([0.25, 0.5, 1.0])
+
+
+def test_relative_to_gas_cost_follows_a_new_cost_level():
+    # The price is always twice the gas plant cost, but the test cost is far above the training costs
+    train = pd.DataFrame({"gas_plant_cost": np.linspace(50, 100, 400)})
+    test = pd.DataFrame({"gas_plant_cost": [200.0, 300.0]})
+
+    model = RelativeToGasCost().fit(train, 2 * train["gas_plant_cost"])
+
+    assert model.predict(test) == pytest.approx([400.0, 600.0])

@@ -5,7 +5,13 @@ from pathlib import Path
 
 from elpris.database import DB_PATH, latest, query, run_script, save
 from elpris.fetch import fetch_dataset
+from elpris.fuels import START as FUELS_START
+from elpris.fuels import fetch_co2, fetch_gas
+from elpris.gb import START as GB_START
+from elpris.gb import fetch_gb_prices
 from elpris.jao import GO_LIVE, fetch_max_net_pos
+from elpris.viking import START as VIKING_START
+from elpris.viking import fetch_viking
 from elpris.weather import START as WEATHER_START
 from elpris.weather import fetch_weather
 
@@ -53,6 +59,22 @@ def build() -> None:
         first, str(date.today() + timedelta(days=1))
     )  # end is included
     save(weather, "weather_forecasts", key=["hour_utc"])
+
+    first = first_day_to_fetch("gb_prices", "hour_utc", GB_START)
+    gb = fetch_gb_prices(
+        first, str(date.today() + timedelta(days=1))
+    )  # end is included
+    save(gb, "gb_prices", key=["hour_utc"])
+
+    first = first_day_to_fetch("viking_auctions", "hour_utc", VIKING_START)
+    viking = fetch_viking(first, str(date.today() + timedelta(days=1)))
+    save(viking, "viking_auctions", key=["hour_utc", "direction"])
+
+    today = str(date.today())
+    first = first_day_to_fetch("gas_prices", "day", FUELS_START)
+    save(fetch_gas(first, today), "gas_prices", key=["day"])
+    first = first_day_to_fetch("co2_auctions", "day", FUELS_START)
+    save(fetch_co2(first, today), "co2_auctions", key=["day"])
 
     run_script(SQL_DIR / "create_prices.sql")
     run_script(SQL_DIR / "create_features.sql")

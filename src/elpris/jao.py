@@ -36,7 +36,10 @@ def fetch_max_net_pos(start: str, end: str, pause: float = 0.5) -> pd.DataFrame:
     parts = []
     for first in pd.date_range(start, end, freq=f"{MAX_DAYS}D", inclusive="left"):
         last = min(first + pd.Timedelta(days=MAX_DAYS), pd.Timestamp(end))
-        params = {"FromUtc": f"{first:%Y-%m-%d}T00:00:00Z", "ToUtc": f"{last:%Y-%m-%d}T00:00:00Z"}
+        params = {
+            "FromUtc": f"{first:%Y-%m-%d}T00:00:00Z",
+            "ToUtc": f"{last:%Y-%m-%d}T00:00:00Z",
+        }
         parts.append(pd.DataFrame(get("maxNetPos", params)))
         time.sleep(pause)
     return pd.concat(parts, ignore_index=True)
@@ -59,7 +62,9 @@ def fetch_domain(day: str) -> pd.DataFrame:
     return rows[["dateTimeUtc", "ram", *ptdfs]]
 
 
-def update_domain(start: str, end: str, folder: Path = DOMAIN_DIR, pause: float = 0.5) -> None:
+def update_domain(
+    start: str, end: str, folder: Path = DOMAIN_DIR, pause: float = 0.5
+) -> None:
     """Download the days that are missing, and the last days again."""
     folder.mkdir(exist_ok=True)
     recent = str(date.fromisoformat(end) - timedelta(days=OVERLAP_DAYS + 1))

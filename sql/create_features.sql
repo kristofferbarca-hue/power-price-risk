@@ -4,6 +4,7 @@
 -- Neighbouring areas are included because congestion on the borders also moves Danish prices.
 -- Flow-based limits for the delivery day are published by JAO around 09:30, before the auction.
 -- They exist from 30 October 2024 and are NULL before.
+-- Gas and CO2 prices are taken from the gas day and auctions that ended two days before the delivery day.
 -- Open-Meteo's weather forecasts were made 48 hours ahead, before the auction. They are NULL before 8 March 2024.
 DROP TABLE IF EXISTS features;
 
@@ -65,6 +66,24 @@ flow_based AS (
         AVG(max_SE4) AS max_se4
     FROM maxNetPos
     GROUP BY 1
+),
+fuels AS (
+    -- The latest gas and CO2 prices known two days before each delivery day.
+    -- A gas plant with 55% efficiency burns 1/0.55 MWh gas and emits 0.37 t CO2 per MWh power.
+    SELECT
+        day,
+        gas_eur,
+        co2_eur,
+        gas_eur / 0.55 + 0.37 * co2_eur AS gas_plant_cost
+    FROM (
+        SELECT
+            days.day,
+            (SELECT gas_eur FROM gas_prices AS g WHERE g.day <= date(days.day, '-2 days')
+             ORDER BY g.day DESC LIMIT 1) AS gas_eur,
+            (SELECT co2_eur FROM co2_auctions AS c WHERE c.day <= date(days.day, '-2 days')
+             ORDER BY c.day DESC LIMIT 1) AS co2_eur
+        FROM (SELECT DISTINCT date(hour_dk) AS day FROM prices) AS days
+    )
 ),
 forecasts AS (
     SELECT
@@ -141,7 +160,10 @@ SELECT
     w.temp_copenhagen,
     w.temp_aarhus,
     w.temp_berlin,
-    w.temp_frankfurt
+    w.temp_frankfurt,
+    fu.gas_eur,
+    fu.co2_eur,
+    fu.gas_plant_cost
 FROM prices AS p
 LEFT JOIN hourly AS d1
     ON d1.area = p.area
@@ -165,4 +187,6 @@ LEFT JOIN forecasts AS f
     ON f.area = p.area AND f.hour_utc = p.hour_utc
 LEFT JOIN weather_forecasts AS w
     ON w.hour_utc = p.hour_utc
+LEFT JOIN fuels AS fu
+    ON fu.day = date(p.hour_dk)
 WHERE p.area IN ('DK1', 'DK2');

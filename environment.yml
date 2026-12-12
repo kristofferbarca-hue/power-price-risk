@@ -10,6 +10,7 @@ dependencies:
   - scipy
   - lightgbm
   - matplotlib
+  - openpyxl
   - jupyterlab
   - pytest
   - ruff

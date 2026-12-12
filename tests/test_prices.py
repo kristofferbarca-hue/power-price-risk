@@ -11,7 +11,9 @@ TIME_FORMAT = "%Y-%m-%dT%H:%M:%S"
 
 def make_prices(start: str, end: str, freq: str, time: str, price: str) -> pd.DataFrame:
     """Make prices for DK1 that repeat 10, 20, 30, 40."""
-    times = pd.date_range(start, end, freq=freq, tz="Europe/Copenhagen", inclusive="left")
+    times = pd.date_range(
+        start, end, freq=freq, tz="Europe/Copenhagen", inclusive="left"
+    )
     return pd.DataFrame(
         {
             f"{time}UTC": times.tz_convert("UTC").strftime(TIME_FORMAT),

@@ -15,8 +15,12 @@ def test_limits_of_two_constraints():
 
     features = time_step_features(rows)
 
-    assert features["export_dk1"] == pytest.approx(100 / 0.5)  # the first constraint binds
-    assert features["import_dk1"] == pytest.approx(300 / 0.2)  # only the second one is loaded
+    assert features["export_dk1"] == pytest.approx(
+        100 / 0.5
+    )  # the first constraint binds
+    assert features["import_dk1"] == pytest.approx(
+        300 / 0.2
+    )  # only the second one is loaded
     # Selling from DK1 to SE3 loads the first constraint by 0.5 - 0.1 = 0.4
     assert features["trade_dk1_se3"] == pytest.approx(100 / 0.4)
     # Selling from SE3 to DK1 loads the second constraint by 0.3 + 0.2 = 0.5

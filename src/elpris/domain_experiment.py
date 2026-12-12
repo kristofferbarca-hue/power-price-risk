@@ -37,12 +37,17 @@ if __name__ == "__main__":
 
     model_c = ["hour"] + CALENDAR + PRICES + NEIGHBOURS + FLOW_BASED
     results = test[["area", "price_eur"]].copy()
-    for name, columns in {"lightgbm_c": model_c, "lightgbm_d": model_c + features}.items():
+    for name, columns in {
+        "lightgbm_c": model_c,
+        "lightgbm_d": model_c + features,
+    }.items():
         print(f"Training {name}")
         results[name] = walk_forward(
             data, make_lightgbm, columns, TREE_GROUPS, TEST_START, TEST_END
         )
 
-    error = results[["lightgbm_c", "lightgbm_d"]].sub(results["price_eur"], axis=0).abs()
+    error = (
+        results[["lightgbm_c", "lightgbm_d"]].sub(results["price_eur"], axis=0).abs()
+    )
     print(f"\nMAE from {TEST_START} to {TEST_END}, EUR/MWh")
     print(error.groupby(results["area"]).mean().round(2).to_string())

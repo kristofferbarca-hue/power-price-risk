@@ -9,7 +9,10 @@ from elpris.database import save
 def test_start_from_the_beginning_without_data(tmp_path):
     db_path = tmp_path / "test.db"
 
-    assert first_day_to_fetch("DayAheadPrices", "TimeUTC", "2025-10-01", db_path) == "2025-10-01"
+    assert (
+        first_day_to_fetch("DayAheadPrices", "TimeUTC", "2025-10-01", db_path)
+        == "2025-10-01"
+    )
 
 
 def test_start_two_days_before_the_last_stored_day(tmp_path):
@@ -23,6 +26,12 @@ def test_start_two_days_before_the_last_stored_day(tmp_path):
     )
     save(stored, "DayAheadPrices", key=["TimeUTC", "PriceArea"], db_path=db_path)
 
-    assert first_day_to_fetch("DayAheadPrices", "TimeUTC", "2025-10-01", db_path) == "2026-12-09"
+    assert (
+        first_day_to_fetch("DayAheadPrices", "TimeUTC", "2025-10-01", db_path)
+        == "2026-12-09"
+    )
     # Never earlier than the start, even if the stored data is older
-    assert first_day_to_fetch("DayAheadPrices", "TimeUTC", "2026-12-10", db_path) == "2026-12-10"
+    assert (
+        first_day_to_fetch("DayAheadPrices", "TimeUTC", "2026-12-10", db_path)
+        == "2026-12-10"
+    )
