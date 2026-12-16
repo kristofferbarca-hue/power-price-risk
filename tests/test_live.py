@@ -135,8 +135,30 @@ def test_score_compares_saved_forecasts_with_the_prices(tmp_path):
         folder / "2026-12-14.csv", index=False
     )
 
+    # Quarter forecasts of the first hour, scored against the quarter-hour prices
+    quarter_prices = pd.DataFrame(
+        {
+            "TimeUTC": ["2026-12-12T23:00:00", "2026-12-12T23:15:00"],
+            "PriceArea": "DK1",
+            "DayAheadPriceEUR": [90.0, 110.0],
+        }
+    )
+    save(quarter_prices, "DayAheadPrices", ["TimeUTC", "PriceArea"], db_path)
+    quarters = pd.DataFrame(
+        {
+            "made_dk": "2026-12-12T09:45",
+            "time_utc": ["2026-12-12T23:00:00", "2026-12-12T23:15:00"],
+            "area": "DK1",
+        }
+    )
+    for name in LIVE_MODELS:
+        quarters[name] = [95.0, 100.0]
+    (tmp_path / "quarters").mkdir()
+    quarters.to_csv(tmp_path / "quarters" / "2026-12-13.csv", index=False)
+
     table = score(folder, db_path)
 
+    assert table["lightgbm_gas_quarters"].tolist() == [7.5]
     assert table["day"].tolist() == ["2026-12-13"]
     assert table["lightgbm_gas"].tolist() == [10.0]
     assert table["before_bids"].tolist() == [True]

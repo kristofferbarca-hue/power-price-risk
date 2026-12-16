@@ -2,7 +2,7 @@
 
     python -m elpris.live snapshot   # before 09:50: save weather, gas price and price forecasts for tomorrow
     python -m elpris.live compare    # later: compare the saved weather forecasts with the archive
-    python -m elpris.live score      # later: the error of the saved price forecasts
+    python -m elpris.live score      # later: the error of the saved price forecasts, per hour and quarter
 
 The backtest reads the forecasts from Open-Meteo's archive. The snapshot checks two things the
 archive cannot show: that the forecasts for all hours of tomorrow are there before the auctions,
@@ -18,21 +18,19 @@ from pathlib import Path
 
 import pandas as pd
 
-from elpris.build import SQL_DIR, build
+from elpris.build import NOT_NEEDED_FOR_LIVE, SQL_DIR, build
 from elpris.database import DB_PATH, query
 from elpris.fuels import fetch_gas_preliminary
 from elpris.holidays import add_holidays
 from elpris.models import (
     CALENDAR,
     FLOW_BASED,
-    FUELS,
+    FORECASTS_PATH,
     MODELS,
     PRICES,
-    TREE_GROUPS,
-    RelativeToGasCost,
-    fit_and_predict,
+    forecast,
 )
-from elpris.trade import EARLY_COLUMNS
+from elpris.quarters import add_parts, fit_weights, forecast_quarters, load_quarters
 from elpris.weather import fetch_weather, weather_columns
 
 SNAPSHOT_DIR = DB_PATH.parent / "live"
@@ -45,7 +43,7 @@ AREAS = ["DK1", "DK2"]
 LIVE_MODELS = {
     "lightgbm_cw": MODELS["lightgbm_cw"],
     "lightgbm_gas": MODELS["lightgbm_gas"],
-    "lightgbm_gas_early": (RelativeToGasCost, EARLY_COLUMNS + FUELS, TREE_GROUPS),
+    "lightgbm_gas_early": MODELS["lightgbm_gas_early"],
 }
 
 
@@ -135,11 +133,15 @@ def features_with_day(day: str, db_path: Path = DB_PATH) -> pd.DataFrame:
 
 
 def forecast_day(day: str, db_path: Path = DB_PATH) -> pd.DataFrame:
-    """Forecasts for every hour of the day from models trained on all days before it."""
+    """Forecasts for every hour of the day from models trained on all days before it.
+
+    The forecasts are corrected as in the backtest, with the errors of the weeks before the day.
+    """
     data = features_with_day(day, db_path).dropna(subset=CALENDAR + PRICES)
     days = data["hour_dk"].str[:10]
     rows = data[days == day]
-    past = data[(days < day) & data["price_eur"].notna()]
+    known = data[(days == day) | ((days < day) & data["price_eur"].notna())]
+    after = str((pd.Timestamp(day) + pd.Timedelta(days=1)).date())
     if rows.empty:
         raise ValueError(f"No features for {day}, so yesterday's prices may be missing")
 
@@ -147,12 +149,8 @@ def forecast_day(day: str, db_path: Path = DB_PATH) -> pd.DataFrame:
     result["flow_based_known"] = rows[FLOW_BASED].notna().all(axis=1)
     result["gas_eur"] = rows["gas_eur"]
     result["co2_eur"] = rows["co2_eur"]
-    for name, (make_model, columns, _) in LIVE_MODELS.items():
-        for area in AREAS:
-            here = rows["area"] == area
-            result.loc[here, name] = fit_and_predict(
-                make_model, columns, past[past["area"] == area], rows[here]
-            )
+    for name in LIVE_MODELS:
+        result[name] = forecast(known, name, day, after)
     return result
 
 
@@ -161,7 +159,8 @@ def snapshot_forecast(
 ) -> Path:
     """Bring the database up to date, forecast tomorrow and save it with the time it was made."""
     day = str((now + pd.Timedelta(days=1)).date())
-    build()
+    # A source the forecasts do not need must not stop them; the output says how much flow-based was known
+    build(may_fail=NOT_NEEDED_FOR_LIVE)
     result = forecast_day(day)
     made = pd.Timestamp.now(tz=DANISH)  # after the training, so the time is honest
     result.insert(0, "made_dk", made.strftime("%Y-%m-%dT%H:%M"))
@@ -169,6 +168,48 @@ def snapshot_forecast(
     path = folder / f"{day}.csv"
     result.to_csv(path, index=False)
     return path
+
+
+def snapshot_quarters(
+    forecast_path: Path,
+    folder: Path = SNAPSHOT_DIR / "quarters",
+    db_path: Path = DB_PATH,
+    backtest_path: Path = FORECASTS_PATH,
+) -> Path:
+    """Spread a saved hourly forecast over the quarters and save it with the time it was made.
+
+    The weights of the ramp and the profile are fitted on the quarters of the backtest.
+    """
+    saved = pd.read_csv(forecast_path)
+    backtest = pd.read_csv(backtest_path)
+    quarters = load_quarters(db_path=db_path)
+    models = list(LIVE_MODELS)
+    weights = {
+        model: fit_weights(add_parts(quarters, backtest, model)) for model in models
+    }
+    result = forecast_quarters(saved, models, quarters, weights)
+    made = pd.Timestamp.now(tz=DANISH)
+    result.insert(0, "made_dk", made.strftime("%Y-%m-%dT%H:%M"))
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / forecast_path.name
+    result.to_csv(path, index=False)
+    return path
+
+
+def quarter_errors(path: Path, db_path: Path = DB_PATH) -> pd.DataFrame:
+    """Mean absolute error of saved quarter forecasts per area, or nothing before the prices are known."""
+    saved = pd.read_csv(path)
+    actual = query(
+        "SELECT TimeUTC AS time_utc, PriceArea AS area, DayAheadPriceEUR AS price_eur "
+        f"FROM DayAheadPrices WHERE TimeUTC >= '{saved['time_utc'].min()}' "
+        f"AND TimeUTC <= '{saved['time_utc'].max()}'",
+        db_path,
+    )
+    both = saved.merge(actual, on=["time_utc", "area"])
+    models = [name for name in LIVE_MODELS if name in both]
+    return (
+        both[models].sub(both["price_eur"], axis=0).abs().groupby(both["area"]).mean()
+    )
 
 
 def score(
@@ -200,6 +241,13 @@ def score(
             }
             for name in LIVE_MODELS:
                 row[name] = round((hours[name] - hours["price_eur"]).abs().mean(), 2)
+            quarters = folder.parent / "quarters" / path.name
+            errors = quarter_errors(quarters, db_path) if quarters.exists() else None
+            for name in LIVE_MODELS:
+                known = errors is not None and area in errors.index
+                row[f"{name}_quarters"] = (
+                    round(errors.loc[area, name], 2) if known else None
+                )
             rows.append(row)
     return pd.DataFrame(rows)
 
@@ -253,6 +301,8 @@ if __name__ == "__main__":
             f"{saved['made_dk'].iloc[0]}, flow-based known in "
             f"{saved['flow_based_known'].mean():.0%} of the hours"
         )
+        path = snapshot_quarters(path)
+        print(f"Quarters: {len(pd.read_csv(path))} rows in quarters/{path.name}")
     elif command == "score":
         table = score()
         print(table.to_string(index=False) if len(table) else "No scored days yet")

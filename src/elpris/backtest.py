@@ -7,6 +7,7 @@ import pandas as pd
 from scipy.stats import binom, chi2
 
 from elpris.baseline import TEST_END, TEST_START
+from elpris.database import DB_PATH
 from elpris.risk import (
     AREA,
     RISK_MODELS,
@@ -20,6 +21,7 @@ from elpris.risk import (
 
 FIGURE_PATH = Path(__file__).parents[2] / "figures" / "var_backtest.png"
 FIGURE_MODELS = ["lightgbm_cw", "lightgbm_gas"]  # one panel each, on the same scale
+VAR_PATH = DB_PATH.parent / "var_backtest.csv"  # used by elpris.dashboard
 NAMES = {
     "ridge_a": "Ridge A",
     "lightgbm_c": "LightGBM C",
@@ -41,6 +43,36 @@ def filtered_var(losses: pd.Series, level: float, window: int = WINDOW) -> pd.Se
     """
     volatility = ewma_volatility(losses)
     return rolling_var(losses / volatility, level, window) * volatility
+
+
+def var_by_day(hours: pd.DataFrame, models: list[str]) -> pd.DataFrame:
+    """The loss and every VaR of each day in the test period, one row per day, model and side."""
+    frames = []
+    for model in models:
+        for side in SIDES:
+            losses = daily_losses(hours, model, side)
+            frame = pd.DataFrame({"loss": losses})
+            for method, var_of in [("plain", rolling_var), ("filtered", filtered_var)]:
+                for level in [0.95, 0.99]:
+                    frame[f"{method}_{level:.0%}"] = var_of(losses, level)
+            frames.append(
+                frame[TEST_START:]
+                .rename_axis("day")
+                .reset_index()
+                .assign(model=model, side=side)
+            )
+    return pd.concat(frames, ignore_index=True)[
+        [
+            "day",
+            "model",
+            "side",
+            "loss",
+            "plain_95%",
+            "plain_99%",
+            "filtered_95%",
+            "filtered_99%",
+        ]
+    ]
 
 
 def kupiec_p_value(exceedances: int, days: int, level: float) -> float:
@@ -156,6 +188,10 @@ if __name__ == "__main__":
                         }
                     )
     print(pd.DataFrame(rows).to_string(index=False))
+    var_by_day(hours, [*RISK_MODELS, "yesterday"]).round(1).to_csv(
+        VAR_PATH, index=False
+    )
+    print(f"Saved {VAR_PATH.name}")
 
     panels = {}
     for model in FIGURE_MODELS:

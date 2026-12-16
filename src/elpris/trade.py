@@ -25,19 +25,12 @@ import pandas as pd
 
 from elpris.backtest import FIGURE_PATH
 from elpris.baseline import TEST_END, TEST_START
-from elpris.database import query
+from elpris.database import DB_PATH, query
 from elpris.models import (
     CALENDAR,
-    FUELS,
-    MODELS,
-    NEIGHBOURS,
-    OPEN_METEO,
     PRICES,
-    TREE_GROUPS,
-    RelativeToGasCost,
+    forecast,
     load_features,
-    make_lightgbm,
-    walk_forward,
 )
 
 MW = 1
@@ -58,17 +51,16 @@ CBAM_LEVELS = {
     "market": 1.70,  # what capacity prices towards the EU imply, according to KYOS
     "UK ETS deducted": CBAM_FACTOR * (EU_CARBON - UK_ETS / GBP_PER_EUR),  # 6.19
 }
-# JAO's flow-based limits usually come around 09:20-09:35, but on some days after the capacity
-# bids close at 09:50 (3 of 22 days from 20 November to 11 December 2026). This model leaves them out.
-EARLY_COLUMNS = ["hour"] + CALENDAR + PRICES + NEIGHBOURS + OPEN_METEO
 DK1_FORECASTS = {
     "perfect": "actual DK1 price (upper limit)",
     "lightgbm_cw": "LightGBM C + Open-Meteo",
-    "lightgbm_early": "LightGBM without flow-based limits",
+    "lightgbm_cw_early": "LightGBM C + Open-Meteo without flow-based limits",
     "lightgbm_gas": "LightGBM C + Open-Meteo + gas and CO2",
     "lightgbm_gas_early": "gas model without flow-based limits",
     "yesterday": "yesterday's DK1 price",
 }
+TRADING_PATH = DB_PATH.parent / "trading.csv"  # used by elpris.dashboard
+BRITISH = {"known": "gb", "yesterday": "gb_yesterday"}
 MARGIN_MODELS = [
     "lightgbm_cw",
     "lightgbm_gas",
@@ -92,16 +84,13 @@ def load_hours(start: str, end: str) -> pd.DataFrame:
 def dk1_forecasts(start: str, end: str) -> pd.DataFrame:
     """Walk-forward forecasts of the DK1 price, with the same weekly retraining as elpris.models."""
     data = load_features("DK1", required=CALENDAR + PRICES)
-    make_model, columns, groups = MODELS["lightgbm_cw"]
-    data["lightgbm_cw"] = walk_forward(data, make_model, columns, groups, start, end)
-    data["lightgbm_early"] = walk_forward(
-        data, make_lightgbm, EARLY_COLUMNS, TREE_GROUPS, start, end
-    )
-    make_model, columns, groups = MODELS["lightgbm_gas"]
-    data["lightgbm_gas"] = walk_forward(data, make_model, columns, groups, start, end)
-    data["lightgbm_gas_early"] = walk_forward(
-        data, RelativeToGasCost, EARLY_COLUMNS + FUELS, TREE_GROUPS, start, end
-    )
+    for name in [
+        "lightgbm_cw",
+        "lightgbm_cw_early",
+        "lightgbm_gas",
+        "lightgbm_gas_early",
+    ]:
+        data[name] = forecast(data, name, start, end)
     data["yesterday"] = data["price_1d"]
     forecasts = [name for name in DK1_FORECASTS if name != "perfect"]
     return data[["hour_utc", *forecasts]].dropna()
@@ -374,6 +363,49 @@ def summary(results: pd.DataFrame) -> dict:
     }
 
 
+def cost_settings(hours: pd.DataFrame) -> dict[str, dict]:
+    """Losses and CBAM for each setting in the results, by a short name."""
+    settings = {
+        "none": {"loss": 0.0, "cbam": 0.0},
+        "losses": {"loss": LOSS, "cbam": 0.0},
+    }
+    for per_mwh in CBAM_LEVELS.values():
+        settings[f"cbam {per_mwh:.2f}"] = {
+            "loss": LOSS,
+            "cbam": cbam_cost(hours, per_mwh),
+        }
+    return settings
+
+
+def daily_results(
+    hours: pd.DataFrame, chosen: dict[tuple[str, str], float]
+) -> pd.DataFrame:
+    """Result and hours won per day for every DK1 forecast, British price and cost setting.
+
+    The models in MARGIN_MODELS are also traded with the margin chosen on the validation period.
+    """
+    day = hours["hour_dk"].str[:10]
+    frames = []
+    for british, gb_column in BRITISH.items():
+        for costs, cost in cost_settings(hours).items():
+            runs = [(name, 0.0) for name in DK1_FORECASTS]
+            runs += [(model, chosen[model, gb_column]) for model in MARGIN_MODELS]
+            for name, margin in runs:
+                results = trade(
+                    hours, hours[name], hours[gb_column], margin=margin, **cost
+                )
+                frame = results.groupby(day).agg(
+                    result=("result", "sum"), won=("won", "sum")
+                )
+                frames.append(
+                    frame.rename_axis("day")
+                    .reset_index()
+                    .assign(british=british, costs=costs, forecast=name, margin=margin)
+                )
+    columns = ["day", "british", "costs", "forecast", "margin", "result", "won"]
+    return pd.concat(frames, ignore_index=True)[columns]
+
+
 if __name__ == "__main__":
     hours = prepare(TEST_START, TEST_END)
 
@@ -438,3 +470,5 @@ if __name__ == "__main__":
             print(pd.DataFrame(rows).T.to_string())
 
     plot_trading(hours, chosen)
+    daily_results(hours, chosen).round(1).to_csv(TRADING_PATH, index=False)
+    print(f"Saved {TRADING_PATH.name}")

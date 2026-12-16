@@ -110,6 +110,10 @@ def recency_weights(dates: pd.Series, half_life_days: float) -> np.ndarray:
 RIDGE_GROUPS = ["area", "hour"]
 TREE_GROUPS = ["area"]
 FUELS = ["gas_eur", "co2_eur", "gas_plant_cost"]  # known two days before delivery
+# JAO's flow-based limits usually come around 09:20-09:35, but on some days after the capacity
+# bids on Viking Link close at 09:50 (3 of 22 days from 20 November to 11 December 2026).
+# The models below without them can always be used for the bids.
+EARLY_COLUMNS = ["hour"] + CALENDAR + PRICES + NEIGHBOURS + OPEN_METEO
 
 MODELS = {
     "ridge_a": (make_ridge, CALENDAR + PRICES, RIDGE_GROUPS),
@@ -141,6 +145,9 @@ MODELS = {
         ["hour"] + CALENDAR + PRICES + NEIGHBOURS + FLOW_BASED + OPEN_METEO + FUELS,
         TREE_GROUPS,
     ),
+    # Models CW and gas without the flow-based limits, known before the capacity bids every day
+    "lightgbm_cw_early": (make_lightgbm, EARLY_COLUMNS, TREE_GROUPS),
+    "lightgbm_gas_early": (RelativeToGasCost, EARLY_COLUMNS + FUELS, TREE_GROUPS),
     # Model C plus Energinet's forecasts from after the auction: shows what better weather data is worth
     "lightgbm_cb": (
         make_lightgbm,
@@ -148,6 +155,19 @@ MODELS = {
         TREE_GROUPS,
     ),
 }
+# These forecast too low in the morning and evening peaks, so their usual error in each hour is
+# partly subtracted (see correct_by_hour)
+CORRECTED = [
+    "lightgbm_cw",
+    "lightgbm_gas",
+    "lightgbm_cw_early",
+    "lightgbm_gas_early",
+]
+WINDOW_DAYS = 28  # past days behind the correction
+STRENGTH = 0.5  # share of the average error that is subtracted
+WARM_UP_WEEKS = (
+    5  # extra weeks of forecasts, so the first day has a full window of errors
+)
 FORECASTS_PATH = DB_PATH.parent / "forecasts.csv"  # used by the figures
 # The same hours for every model. Flow-based and Open-Meteo values may be missing in the early years.
 REQUIRED = CALENDAR + PRICES + WEATHER + NEIGHBOURS
@@ -210,17 +230,61 @@ def walk_forward(
     return pd.concat(forecasts)
 
 
+def correct_by_hour(
+    rows: pd.DataFrame,
+    column: str,
+    days: int = WINDOW_DAYS,
+    strength: float = STRENGTH,
+) -> pd.Series:
+    """The forecast minus a share of its average error in the same hour over the days before.
+
+    Only days before the delivery day are used. Their prices are known when the forecast is made.
+    The forecast is unchanged until half of the window has errors. The strength and the number of days
+    were chosen on January to September 2025, see elpris.peak_experiment.
+    """
+    day, hour = rows["hour_dk"].str[:10], rows["hour_dk"].str[11:13]
+    errors = (rows[column] - rows["price_eur"]).groupby([rows["area"], hour, day])
+    errors = errors.mean()  # the hour that comes twice in October counts once
+    average = errors.groupby(level=[0, 1]).transform(
+        lambda hourly: hourly.rolling(days, min_periods=days // 2).mean().shift(1)
+    )
+    keys = pd.MultiIndex.from_arrays([rows["area"], hour, day])
+    bias = pd.Series(average.reindex(keys).to_numpy(), rows.index).fillna(0)
+    return rows[column] - strength * bias
+
+
+def forecasts_with_raw(
+    data: pd.DataFrame, name: str, start: str, end: str
+) -> pd.DataFrame:
+    """Walk-forward forecasts of a model in MODELS (forecast) and before any correction (raw)."""
+    make_model, columns, groups = MODELS[name]
+    first = start
+    if name in CORRECTED:
+        # Whole weeks, so the model is retrained on the same days as without the warm-up
+        first = str((pd.Timestamp(start) - pd.Timedelta(weeks=WARM_UP_WEEKS)).date())
+    raw = walk_forward(data, make_model, columns, groups, first, end)
+    rows = data.loc[raw.index, ["hour_dk", "area", "price_eur"]].assign(raw=raw)
+    rows["forecast"] = correct_by_hour(rows, "raw") if name in CORRECTED else raw
+    return rows.loc[rows["hour_dk"] >= start, ["forecast", "raw"]]
+
+
+def forecast(data: pd.DataFrame, name: str, start: str, end: str) -> pd.Series:
+    """The walk-forward forecasts of a model in MODELS, as they are used in the other modules."""
+    return forecasts_with_raw(data, name, start, end)["forecast"]
+
+
 if __name__ == "__main__":
     data = load_features()
     test = data[(data["hour_dk"] >= TEST_START) & (data["hour_dk"] < TEST_END)]
 
     results = test[["hour_utc", "hour_dk", "area", "price_eur"]].copy()
     results["yesterday"] = test["price_1d"]
-    for name, (make_model, columns, groups) in MODELS.items():
+    for name in MODELS:
         print(f"Training {name}")
-        results[name] = walk_forward(
-            data, make_model, columns, groups, TEST_START, TEST_END
-        )
+        both = forecasts_with_raw(data, name, TEST_START, TEST_END)
+        results[name] = both["forecast"]
+        if name in CORRECTED:
+            results[f"{name}_raw"] = both["raw"]
 
     names = ["yesterday", *MODELS]
     print(f"\n{len(results)} hours from {TEST_START} to {TEST_END}")

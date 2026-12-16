@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 
 from elpris.baseline import TEST_END, TEST_START
-from elpris.models import CALENDAR, MODELS, PRICES, load_features, walk_forward
+from elpris.models import CALENDAR, PRICES, forecast, load_features
 
 MW = 10
 WINDOW = 365  # number of past days behind each risk estimate
@@ -78,8 +78,7 @@ def forecast_hours(
     """
     data = load_features(AREA, required=CALENDAR + PRICES)
     for name in models:
-        make_model, columns, groups = MODELS[name]
-        data[name] = walk_forward(data, make_model, columns, groups, start, end)
+        data[name] = forecast(data, name, start, end)
     return data.dropna(subset=models)
 
 

@@ -1,0 +1,839 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Danish day-ahead prices: performance</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --page: #f9f9f9;
+  --surface-1: #ffffff;
+  --text-primary: #191919;
+  --text-secondary: #666666;
+  --grid: #e7e7e7;
+  --axis: #c2c2c2;
+  --border: rgba(11, 11, 11, 0.10);
+  --wash: rgba(11, 11, 11, 0.04);
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --neutral-bar: #c9c9c9;
+  --critical: #dc3c3d;
+  --good-text: #006c10;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --page: #0b0b0b;
+    --surface-1: #191919;
+    --text-primary: #efefef;
+    --text-secondary: #9c9c9c;
+    --grid: #303030;
+    --axis: #474747;
+    --border: rgba(255, 255, 255, 0.10);
+    --wash: rgba(255, 255, 255, 0.05);
+    --series-1: #338ced;
+    --series-2: #e76624;
+    --series-3: #00a888;
+    --series-4: #d28e05;
+    --neutral-bar: #4a4a4a;
+    --critical: #dc3c3d;
+    --good-text: #53c556;
+  }
+}
+:root[data-theme="dark"] .viz-root {
+  color-scheme: dark;
+  --page: #0b0b0b;
+  --surface-1: #191919;
+  --text-primary: #efefef;
+  --text-secondary: #9c9c9c;
+  --grid: #303030;
+  --axis: #474747;
+  --border: rgba(255, 255, 255, 0.10);
+  --wash: rgba(255, 255, 255, 0.05);
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --series-4: #d28e05;
+  --neutral-bar: #4a4a4a;
+  --critical: #dc3c3d;
+  --good-text: #53c556;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.viz-root {
+  min-height: 100vh;
+  background: var(--page);
+  color: var(--text-primary);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  padding: 24px clamp(12px, 3vw, 40px) 48px;
+}
+header { max-width: 1200px; margin: 0 auto 16px; }
+h1 { font-size: 22px; font-weight: 600; margin: 0 0 4px; }
+.sub { color: var(--text-secondary); margin: 0; }
+nav { display: flex; gap: 4px; margin: 16px 0 0; border-bottom: 1px solid var(--grid); }
+nav button {
+  font: inherit; background: none; border: 0; color: var(--text-secondary);
+  padding: 8px 12px; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px;
+}
+nav button[aria-selected="true"] { color: var(--text-primary); border-bottom-color: var(--text-primary); font-weight: 600; }
+nav button:hover { background: var(--wash); }
+main { max-width: 1200px; margin: 0 auto; }
+section[hidden] { display: none; }
+.filters { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; margin: 16px 0; }
+.filters label { color: var(--text-secondary); display: flex; gap: 8px; align-items: center; }
+.filters input:disabled, .filters button:disabled { opacity: 0.4; cursor: default; }
+.filters .dates { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.step {
+  font: inherit; color: var(--text-primary); background: var(--surface-1);
+  border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px; cursor: pointer;
+}
+select, input[type="date"] {
+  font: inherit; color: var(--text-primary); background: var(--surface-1);
+  border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px;
+}
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 0 0 16px; }
+.tile { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+.tile .label { color: var(--text-secondary); font-size: 13px; }
+.tile .value { font-size: 24px; font-weight: 600; margin-top: 2px; }
+.tile .note { color: var(--text-secondary); font-size: 12px; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px; }
+figure.card {
+  margin: 0 0 16px; background: var(--surface-1); border: 1px solid var(--border);
+  border-radius: 10px; padding: 14px 16px 10px; position: relative; min-width: 0;
+}
+.card h2 { font-size: 15px; font-weight: 600; margin: 0; }
+.card .caption { color: var(--text-secondary); font-size: 13px; margin: 2px 0 8px; }
+.card .head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.toggle {
+  font: inherit; font-size: 12px; color: var(--text-secondary); background: none;
+  border: 1px solid var(--border); border-radius: 6px; padding: 2px 8px; cursor: pointer; white-space: nowrap;
+}
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--text-secondary); font-size: 12px; margin: 0 0 4px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.plot { position: relative; }
+.plot svg { display: block; width: 100%; overflow: visible; }
+.plot svg text { font: 11px system-ui, -apple-system, "Segoe UI", sans-serif; fill: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.plot svg text.end { fill: var(--text-primary); font-size: 12px; font-variant-numeric: normal; }
+.plot .hit:focus { outline: none; }
+.plot .hit:focus-visible + .focusring { stroke: var(--text-primary); }
+.tooltip {
+  position: absolute; pointer-events: none; z-index: 2; background: var(--surface-1); color: var(--text-primary);
+  border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12px;
+  box-shadow: 0 4px 16px rgba(0,0,0,0.12); min-width: 150px; display: none;
+}
+.tooltip .when { color: var(--text-secondary); margin-bottom: 4px; }
+.tooltip .row { display: flex; align-items: center; gap: 8px; }
+.tooltip .row b { font-weight: 600; min-width: 56px; text-align: right; font-variant-numeric: tabular-nums; }
+.tooltip .row span { color: var(--text-secondary); white-space: nowrap; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { text-align: right; padding: 5px 8px; border-bottom: 1px solid var(--grid); font-variant-numeric: tabular-nums; }
+th { color: var(--text-secondary); font-weight: 500; }
+th:first-child, td:first-child { text-align: left; }
+td.text { text-align: left; }
+.tablewrap { overflow-x: auto; max-height: 420px; overflow-y: auto; }
+.empty { color: var(--text-secondary); padding: 24px 0; }
+code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--wash); padding: 1px 4px; border-radius: 4px; }
+.flag { display: inline-flex; gap: 4px; align-items: center; }
+.flag.bad { color: var(--critical); }
+.flag.ok { color: var(--good-text); }
+p.note { color: var(--text-secondary); font-size: 13px; margin: 0 0 16px; max-width: 900px; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+<header>
+  <h1>Danish day-ahead prices: forecast, risk and trading performance</h1>
+  <p class="sub" id="made"></p>
+  <nav role="tablist" id="tabs"></nav>
+</header>
+<main id="main"></main>
+</div>
+<script id="data" type="application/json">/*DATA*/null</script>
+<script>
+"use strict";
+const DATA = JSON.parse(document.getElementById("data").textContent);
+const NAMES = DATA.names;
+const AREAS = ["DK1", "DK2"];
+// Colour follows the model. Slots 1-4 are used in this order, so neighbours stay apart.
+const COLOR = {
+  lightgbm_cw: "--series-1", lightgbm_gas: "--series-2",
+  lightgbm_c: "--series-3", ridge_a: "--series-4",
+  lightgbm_gas_early: "--series-3", lightgbm_cw_early: "--series-4",
+  yesterday: "--text-secondary", perfect: "--text-primary", price: "--text-primary",
+};
+const css = name => getComputedStyle(document.querySelector(".viz-root")).getPropertyValue(name).trim();
+const colorOf = key => css(COLOR[key.replace(" margin", "")] || "--text-secondary");
+const SVGNS = "http://www.w3.org/2000/svg";
+
+function el(tag, attrs = {}, parent = null, text = null) {
+  const node = tag.startsWith("svg:") ? document.createElementNS(SVGNS, tag.slice(4)) : document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+  if (text !== null) node.textContent = text;
+  if (parent) parent.appendChild(node);
+  return node;
+}
+const fmt = (value, digits = 1) => value === null || value === undefined || Number.isNaN(value)
+  ? "–" : value.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+// One style per axis: compact (10K) when the axis reaches 10,000, in full below
+const axisFmt = (value, ticks) => Math.max(...ticks.map(Math.abs)) >= 10000 ? `${fmt(value / 1000, 0)}K` : fmt(value, 0);
+const pct = value => `${value > 0 ? "+" : ""}${fmt(value * 100, 0)}%`;
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const monthName = text => `${MONTHS[Number(text.slice(5, 7)) - 1]} ${text.slice(0, 4)}`;
+const dayName = text => `${Number(text.slice(8, 10))} ${MONTHS[Number(text.slice(5, 7)) - 1]} ${text.slice(0, 4)}`;
+
+const shortDay = text => dayName(text).slice(0, -5);
+// Labels for an axis with one point per day: every other month, or about eight days
+function dayTick(days) {
+  if (days.length > 120) return d => d.slice(8) === "01" && Number(d.slice(5, 7)) % 2 === 1 ? monthName(d).replace(" 20", " '") : null;
+  const every = Math.ceil(days.length / 8);
+  return (d, i) => i % every === 0 ? shortDay(d) : null;
+}
+
+function niceTicks(low, high, count = 5) {
+  if (low === high) { low -= 1; high += 1; }
+  const raw = (high - low) / count;
+  const power = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map(f => f * power).find(s => s >= raw);
+  const ticks = [];
+  for (let v = Math.floor(low / step) * step; v <= high + step * 1e-9; v += step) ticks.push(Math.round(v * 1e6) / 1e6);
+  if (ticks[ticks.length - 1] < high) ticks.push(ticks[ticks.length - 1] + step);
+  return ticks;
+}
+
+// ---- chart card with a table view -------------------------------------------------------------
+function card(parent, title, caption) {
+  const figure = el("figure", { class: "card" }, parent);
+  const head = el("div", { class: "head" }, figure);
+  const text = el("div", {}, head);
+  el("h2", {}, text, title);
+  if (caption) el("p", { class: "caption" }, text, caption);
+  const button = el("button", { class: "toggle", type: "button", "aria-pressed": "false" }, head, "Table");
+  const body = el("div", {}, figure);
+  const tableBox = el("div", { class: "tablewrap", hidden: "" }, figure);
+  button.addEventListener("click", () => {
+    const showTable = tableBox.hidden;
+    tableBox.hidden = !showTable; body.hidden = showTable;
+    button.textContent = showTable ? "Chart" : "Table";
+    button.setAttribute("aria-pressed", String(showTable));
+  });
+  return { figure, body, tableBox };
+}
+
+function table(parent, columns, rows) {
+  const node = el("table", {}, parent);
+  const headRow = el("tr", {}, el("thead", {}, node));
+  for (const column of columns) el("th", { scope: "col" }, headRow, column.name);
+  const body = el("tbody", {}, node);
+  for (const row of rows) {
+    const line = el("tr", {}, body);
+    for (const column of columns) {
+      const value = column.value(row);
+      const cell = el("td", column.text ? { class: "text" } : {}, line);
+      if (value instanceof Node) cell.appendChild(value); else cell.textContent = value;
+    }
+  }
+  return node;
+}
+
+function legend(parent, series, kind = "line") {
+  const box = el("div", { class: "legend" }, parent);
+  for (const s of series) {
+    const item = el("span", {}, box);
+    const key = el("svg:svg", { width: 16, height: 10, "aria-hidden": "true" }, item);
+    if (kind === "bar" || s.kind === "bar") el("svg:rect", { x: 3, y: 0, width: 10, height: 10, rx: 2, fill: s.color }, key);
+    else el("svg:line", { x1: 0, y1: 5, x2: 16, y2: 5, stroke: s.color, "stroke-width": 2, "stroke-linecap": "round" }, key);
+    el("span", {}, item, s.name);
+  }
+}
+
+function tooltipRows(tip, when, rows) {
+  tip.replaceChildren();
+  el("div", { class: "when" }, tip, when);
+  for (const r of rows) {
+    const row = el("div", { class: "row" }, tip);
+    const key = el("svg:svg", { width: 12, height: 8, "aria-hidden": "true" }, row);
+    el("svg:line", { x1: 0, y1: 4, x2: 12, y2: 4, stroke: r.color, "stroke-width": 2 }, key);
+    el("b", {}, row, r.value);
+    el("span", {}, row, r.name);
+  }
+}
+
+function placeTip(tip, plot, x, y) {
+  tip.style.display = "block";
+  const width = tip.offsetWidth, room = plot.clientWidth;
+  tip.style.left = `${x + 14 + width > room ? x - width - 14 : x + 14}px`;
+  tip.style.top = `${Math.max(0, y - 20)}px`;
+}
+
+// ---- line chart ------------------------------------------------------------------------------
+// labels: x values; series: [{key, name, color, values}]; tick(label) gives an axis label or null.
+function lineChart(parent, { labels, series, tick, when, digits = 1, zero = false, smooth = false, height = 260 }) {
+  const box = el("div", {}, parent);
+  if (series.length > 1) legend(box, series);
+  const plot = el("div", { class: "plot" }, box);
+  const tip = el("div", { class: "tooltip", role: "status" }, plot);
+  const draw = () => {
+    plot.querySelector("svg")?.remove();
+    const width = Math.max(plot.clientWidth, 280);
+    const values = series.flatMap(s => s.values).filter(v => v !== null && !Number.isNaN(v));
+    if (!values.length) return;
+    let low = Math.min(...values), high = Math.max(...values);
+    if (zero) { low = Math.min(0, low); high = Math.max(0, high); }
+    const ticks = niceTicks(low, high);
+    const yMin = ticks[0], yMax = ticks[ticks.length - 1];
+    // End labels only when four or fewer lines end well apart
+    const ends = series.map(s => ({ s, v: s.values[s.values.length - 1] }));
+    const top = 10, bottom = 26, left = 48;
+    const yOf = v => top + (height - top - bottom) * (1 - (v - yMin) / (yMax - yMin));
+    const sorted = ends.filter(e => e.v !== null).map(e => ({ ...e, y: yOf(e.v) })).sort((a, b) => a.y - b.y);
+    const labelled = series.length <= 4 && series.length > 1 && sorted.every((e, i) => i === 0 || e.y - sorted[i - 1].y >= 14);
+    const right = labelled ? Math.min(150, 12 + 7 * Math.max(...series.map(s => s.name.length))) : 14;
+    const n = labels.length;
+    const xOf = i => left + (n === 1 ? (width - left - right) / 2 : (width - left - right) * i / (n - 1));
+    const svg = el("svg:svg", { viewBox: `0 0 ${width} ${height}`, height, role: "img", "aria-label": parent.closest("figure")?.querySelector("h2")?.textContent || "chart" });
+    plot.insertBefore(svg, tip);
+    for (const t of ticks) {
+      el("svg:line", { x1: left, x2: width - right, y1: yOf(t), y2: yOf(t), stroke: t === 0 && zero ? css("--axis") : css("--grid"), "stroke-width": 1 }, svg);
+      el("svg:text", { x: left - 8, y: yOf(t) + 4, "text-anchor": "end" }, svg, axisFmt(t, ticks));
+    }
+    labels.forEach((label, i) => {
+      const text = tick(label, i);
+      if (text !== null) el("svg:text", { x: xOf(i), y: height - 8, "text-anchor": "middle" }, svg, text);
+    });
+    // The first series is drawn last, on top of the others
+    for (const s of [...series].reverse()) {
+      let path = "", pen = false;
+      s.values.forEach((v, i) => {
+        if (v === null || Number.isNaN(v)) { pen = false; return; }
+        path += `${pen ? "L" : "M"}${xOf(i).toFixed(1)},${yOf(v).toFixed(1)}`; pen = true;
+      });
+      el("svg:path", { d: path, fill: "none", stroke: s.color, "stroke-width": n > 120 && !smooth ? 1.25 : 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
+      if (n <= 14) s.values.forEach((v, i) => {
+        if (v !== null) el("svg:circle", { cx: xOf(i), cy: yOf(v), r: 4, fill: s.color, stroke: css("--surface-1"), "stroke-width": 2 }, svg);
+      });
+    }
+    if (labelled) for (const e of sorted) el("svg:text", { x: xOf(n - 1) + 8, y: e.y + 4, class: "end" }, svg, e.s.name);
+    // Crosshair: snaps to the nearest x, lists every series
+    const cross = el("svg:line", { y1: top, y2: height - bottom, stroke: css("--axis"), "stroke-width": 1, visibility: "hidden" }, svg);
+    const dots = series.map(s => el("svg:circle", { r: 4, fill: s.color, stroke: css("--surface-1"), "stroke-width": 2, visibility: "hidden" }, svg));
+    const hit = el("svg:rect", { x: left, y: 0, width: width - left - right, height, fill: "transparent", tabindex: 0, class: "hit" }, svg);
+    let index = n - 1;
+    const show = i => {
+      index = Math.max(0, Math.min(n - 1, i));
+      const x = xOf(index);
+      cross.setAttribute("x1", x); cross.setAttribute("x2", x); cross.setAttribute("visibility", "visible");
+      series.forEach((s, k) => {
+        const v = s.values[index];
+        if (v === null) { dots[k].setAttribute("visibility", "hidden"); return; }
+        dots[k].setAttribute("cx", x); dots[k].setAttribute("cy", yOf(v)); dots[k].setAttribute("visibility", "visible");
+      });
+      tooltipRows(tip, when(labels[index]), series.map(s => ({ color: s.color, name: s.name, value: fmt(s.values[index], digits) })));
+      placeTip(tip, plot, x * plot.clientWidth / width, 0);
+    };
+    const hide = () => { tip.style.display = "none"; cross.setAttribute("visibility", "hidden"); dots.forEach(d => d.setAttribute("visibility", "hidden")); };
+    hit.addEventListener("pointermove", event => {
+      const box = svg.getBoundingClientRect();
+      const x = (event.clientX - box.left) * width / box.width;
+      show(n === 1 ? 0 : Math.round((x - left) / ((width - left - right) / (n - 1))));
+    });
+    hit.addEventListener("pointerleave", hide);
+    hit.addEventListener("focus", () => show(index));
+    hit.addEventListener("blur", hide);
+    hit.addEventListener("keydown", event => {
+      if (event.key === "ArrowLeft") { show(index - 1); event.preventDefault(); }
+      if (event.key === "ArrowRight") { show(index + 1); event.preventDefault(); }
+    });
+  };
+  redraws.push(draw);  // drawn once the whole tab is laid out
+}
+
+// ---- risk chart: daily error as bars, VaR of each side as lines -------------------------------
+function varChart(parent, { days, error, sellerVar, buyerVar, color, name, height = 300 }) {
+  const box = el("div", {}, parent);
+  const plot = el("div", { class: "plot" }, box);
+  const tip = el("div", { class: "tooltip", role: "status" }, plot);
+  const draw = () => {
+    box.querySelector(".legend")?.remove();
+    plot.querySelector("svg")?.remove();
+    const above = days.map((_, i) => error[i] > sellerVar[i]);
+    const below = days.map((_, i) => -error[i] > buyerVar[i]);
+    legend(box, [
+      { name: "Spot minus forecast", color: css("--neutral-bar"), kind: "bar" },
+      { name: `Beyond VaR: ${above.filter(Boolean).length} up (seller), ${below.filter(Boolean).length} down (buyer)`, color: css("--critical"), kind: "bar" },
+      { name: `VaR of the seller (up) and the buyer (down), ${name}`, color },
+    ]);
+    box.insertBefore(box.querySelector(".legend"), plot);
+    const width = Math.max(plot.clientWidth, 280);
+    const top = 10, bottom = 26, left = 52, right = 14;
+    const values = [...error, ...sellerVar, ...buyerVar.map(v => -v)];
+    const ticks = niceTicks(Math.min(...values), Math.max(...values), 6);
+    const yMin = ticks[0], yMax = ticks[ticks.length - 1];
+    const n = days.length, step = (width - left - right) / n;
+    const yOf = v => top + (height - top - bottom) * (1 - (v - yMin) / (yMax - yMin));
+    const xOf = i => left + step * (i + 0.5);
+    const svg = el("svg:svg", { viewBox: `0 0 ${width} ${height}`, height, role: "img", "aria-label": "Daily error and VaR" });
+    plot.insertBefore(svg, tip);
+    for (const t of ticks) {
+      el("svg:line", { x1: left, x2: width - right, y1: yOf(t), y2: yOf(t), stroke: t === 0 ? css("--axis") : css("--grid"), "stroke-width": 1 }, svg);
+      el("svg:text", { x: left - 8, y: yOf(t) + 4, "text-anchor": "end" }, svg, axisFmt(t, ticks));
+    }
+    const tick = dayTick(days);
+    days.forEach((day, i) => {
+      const text = tick(day, i);
+      if (text !== null) el("svg:text", { x: xOf(i), y: height - 8, "text-anchor": "middle" }, svg, text);
+    });
+    const barWidth = Math.max(1, Math.min(24, step - (step > 3 ? 1 : 0)));
+    days.forEach((_, i) => {
+      const v = error[i];
+      const broken = above[i] || below[i];
+      el("svg:rect", {
+        x: xOf(i) - (broken ? Math.max(barWidth, 2) : barWidth) / 2, width: broken ? Math.max(barWidth, 2) : barWidth,
+        y: Math.min(yOf(v), yOf(0)), height: Math.max(0.5, Math.abs(yOf(v) - yOf(0))),
+        fill: broken ? css("--critical") : css("--neutral-bar"),
+      }, svg);
+    });
+    for (const line of [sellerVar, buyerVar.map(v => -v)]) {
+      // A single day has no line to draw, so its VaR is a short level mark
+      const path = n === 1 ? `M${xOf(0) - 30},${yOf(line[0])}H${xOf(0) + 30}`
+        : line.map((v, i) => `${i ? "L" : "M"}${xOf(i).toFixed(1)},${yOf(v).toFixed(1)}`).join("");
+      el("svg:path", { d: path, fill: "none", stroke: color, "stroke-width": 2, "stroke-linejoin": "round" }, svg);
+    }
+    const cross = el("svg:line", { y1: top, y2: height - bottom, stroke: css("--axis"), "stroke-width": 1, visibility: "hidden" }, svg);
+    const hit = el("svg:rect", { x: left, y: 0, width: width - left - right, height, fill: "transparent", tabindex: 0, class: "hit" }, svg);
+    let index = n - 1;
+    const show = i => {
+      index = Math.max(0, Math.min(n - 1, i));
+      const x = xOf(index);
+      cross.setAttribute("x1", x); cross.setAttribute("x2", x); cross.setAttribute("visibility", "visible");
+      tooltipRows(tip, dayName(days[index]), [
+        { color: above[index] || below[index] ? css("--critical") : css("--neutral-bar"), name: "spot minus forecast", value: fmt(error[index], 0) },
+        { color, name: "VaR of the seller", value: fmt(sellerVar[index], 0) },
+        { color, name: "VaR of the buyer", value: fmt(-buyerVar[index], 0) },
+      ]);
+      placeTip(tip, plot, x * plot.clientWidth / width, 0);
+    };
+    hit.addEventListener("pointermove", event => {
+      const r = svg.getBoundingClientRect();
+      show(Math.floor(((event.clientX - r.left) * width / r.width - left) / step));
+    });
+    hit.addEventListener("pointerleave", () => { tip.style.display = "none"; cross.setAttribute("visibility", "hidden"); });
+    hit.addEventListener("focus", () => show(index));
+    hit.addEventListener("blur", () => { tip.style.display = "none"; cross.setAttribute("visibility", "hidden"); });
+    hit.addEventListener("keydown", event => {
+      if (event.key === "ArrowLeft") { show(index - 1); event.preventDefault(); }
+      if (event.key === "ArrowRight") { show(index + 1); event.preventDefault(); }
+    });
+  };
+  redraws.push(draw);  // drawn once the whole tab is laid out
+}
+
+function tiles(parent, items) {
+  const box = el("div", { class: "tiles" }, parent);
+  for (const item of items) {
+    const tile = el("div", { class: "tile" }, box);
+    el("div", { class: "label" }, tile, item.label);
+    el("div", { class: "value" }, tile, item.value);
+    if (item.note) el("div", { class: "note" }, tile, item.note);
+  }
+}
+
+function select(parent, label, options, value, onChange) {
+  const wrap = el("label", {}, parent, null);
+  wrap.appendChild(document.createTextNode(label));
+  const node = el("select", {}, wrap);
+  for (const [key, text] of options) el("option", { value: key }, node, text).selected = key === value;
+  node.addEventListener("change", () => onChange(node.value));
+}
+
+function empty(parent, command, what) {
+  const box = el("p", { class: "empty" }, parent, `No ${what} yet. Run `);
+  el("code", {}, box, command);
+  box.appendChild(document.createTextNode(" and then python -m elpris.dashboard."));
+}
+
+function flag(ok, okText, badText) {
+  const node = el("span", { class: `flag ${ok ? "ok" : "bad"}` });
+  node.textContent = `${ok ? "✓" : "✕"} ${ok ? okText : badText}`;
+  return node;
+}
+
+// ---- sections --------------------------------------------------------------------------------
+let redraws = [];
+const state = { tab: "live", area: "DK1", resolution: "hour", riskModel: "lightgbm_gas", riskVar: "filtered", riskLevel: "95%", british: "known", costs: "cbam 1.70", margin: "none" };
+
+function areaFilter(row, rerender) {
+  select(row, "Area", AREAS.map(a => [a, a]), state.area, value => { state.area = value; rerender(); });
+}
+
+function resolutionFilter(row, rerender) {
+  select(row, "Resolution", [["hour", "Hour"], ["quarter", "Quarter-hour"]], state.resolution, value => { state.resolution = value; rerender(); });
+}
+// ---- the chosen dates ------------------------------------------------------------------------
+// The live test has its own dates; the other tabs share theirs, as they cover the same test period.
+const PRICE_CHART_DAYS = 14;  // the longest period shown with the price of every hour
+const ranges = { live: { from: null, to: null }, test: { from: null, to: null } };  // null: to the end of the data
+const addDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+const dayCount = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / 864e5) + 1;
+const clamp = (day, first, last) => day < first ? first : day > last ? last : day;
+
+function chosen(key, first, last) {
+  const { from, to } = ranges[key];
+  return { from: clamp(from ?? first, first, last), to: clamp(to ?? last, first, last) };
+}
+// Positions in a sorted list of days: from start up to, but not including, end
+function positions(days, { from, to }) {
+  const start = days.findIndex(d => d >= from), after = days.findIndex(d => d > to);
+  return { start: start < 0 ? days.length : start, end: after < 0 ? days.length : after };
+}
+const periodName = ({ from, to }) => from === to ? dayName(from) : `${dayName(from)} to ${dayName(to)}`;
+
+// Period, from, to and a step of the same length back or forward. Only the results below are drawn
+// again, so the field the user types in keeps its focus.
+function dateFilter(row, key, first, last, update) {
+  const box = el("div", { class: "dates" }, row);
+  const presets = [["all", "All days"], ["90", "Last 90 days"], ["30", "Last 30 days"], ["7", "Last 7 days"], ["1", "One day"], ["custom", "Custom"]]
+    .filter(([days]) => !(Number(days) > 1) || Number(days) < dayCount(first, last));
+  const label = el("label", {}, box, "Period");
+  const period = el("select", {}, label);
+  for (const [value, text] of presets) el("option", { value }, period, text);
+  const back = el("button", { type: "button", class: "step", "aria-label": "Earlier", title: "Earlier" }, box, "‹");
+  const field = text => el("input", { type: "date", min: first, max: last }, el("label", {}, box, text));
+  const from = field("From"), to = field("To");
+  const forward = el("button", { type: "button", class: "step", "aria-label": "Later", title: "Later" }, box, "›");
+  const sync = skip => {
+    const now = chosen(key, first, last), days = dayCount(now.from, now.to);
+    if (skip !== from) from.value = now.from;
+    if (skip !== to) to.value = now.to;
+    back.disabled = now.from === first; forward.disabled = now.to === last;
+    period.value = now.from === first && now.to === last ? "all" : days === 1 ? "1"
+      : now.to === last && presets.some(([p]) => p === String(days)) ? String(days) : "custom";
+  };
+  const choose = (start, end, skip) => {
+    // An end of the data is kept open, so it follows when the quarter-hours start later than the hours
+    ranges[key] = { from: start === first ? null : start, to: end === last ? null : end };
+    if (start === end) ranges[key] = { from: start, to: end };
+    sync(skip); update();
+  };
+  period.addEventListener("change", () => {
+    const now = chosen(key, first, last);
+    if (period.value === "all") choose(first, last);
+    else if (period.value === "1") choose(now.to, now.to);
+    else if (period.value === "custom") { from.focus(); sync(); }
+    else choose(addDays(last, 1 - Number(period.value)), last);
+  });
+  const typed = (node, pick) => {
+    node.addEventListener("change", () => {
+      // Ignored while a date is half typed or outside the data; leaving the field resets it
+      if (!node.value || node.value < first || node.value > last) return;
+      const now = chosen(key, first, last);
+      choose(...pick(node.value, now), node);
+    });
+    node.addEventListener("blur", () => sync());
+  };
+  typed(from, (day, now) => [day, day > now.to ? day : now.to]);
+  typed(to, (day, now) => [day < now.from ? day : now.from, day]);
+  const step = sign => {
+    const now = chosen(key, first, last), days = dayCount(now.from, now.to);
+    const start = sign < 0 ? clamp(addDays(now.from, -days), first, last) : clamp(addDays(now.from, days), first, addDays(last, 1 - days));
+    choose(start, addDays(start, days - 1));
+  };
+  back.addEventListener("click", () => step(-1));
+  forward.addEventListener("click", () => step(1));
+  sync();
+}
+
+// The part of a tab that depends on the dates: draw(box) fills it, and the function returned redraws it
+function results(root, draw) {
+  const box = el("div", {}, root);
+  return () => { redraws = []; box.replaceChildren(); draw(box); redraws.forEach(d => d()); };
+}
+
+// ---- the calculations for the chosen days ------------------------------------------------------
+const sum = values => values.reduce((a, b) => a + b, 0);
+
+// Mean absolute error per model, in total and per day, from the daily sums
+function meanErrors(area, { start, end }, model) {
+  return sum(area.error_sums[model].slice(start, end)) / sum(area.rows.slice(start, end));
+}
+function errorsByDay(area, { start, end }) {
+  return Object.fromEntries(DATA.chart_models.map(m => [m, area.error_sums[m].slice(start, end).map((total, i) => total / area.rows[start + i])]));
+}
+// The rows (hours or quarter-hours) of the chosen days, with the day of each
+function chosenRows(area, { start, end }) {
+  const rows = [];
+  let row = sum(area.rows.slice(0, start));
+  for (let i = start; i < end; i++) for (let k = 0; k < area.rows[i]; k++, row++) rows.push({ row, day: area.days[i], slot: area.slot[row] });
+  return rows;
+}
+function errorsByTime(area, rows, slots) {
+  return Object.fromEntries(DATA.chart_models.map(m => {
+    const total = Array(slots).fill(0), count = Array(slots).fill(0);
+    for (const { row, slot } of rows) { total[slot] += Math.abs(area.forecasts[m][row] - area.price[row]); count[slot] += 1; }
+    return [m, total.map((t, i) => count[i] ? t / count[i] : null)];
+  }));
+}
+
+// Kupiec's test as in elpris.backtest.kupiec_p_value: is the share of days above the VaR 1 - level?
+function erfc(x) {  // for x >= 0, Numerical Recipes' approximation, relative error below 1.2e-7
+  const t = 1 / (1 + x / 2);
+  const c = [-1.26551223, 1.00002368, 0.37409196, 0.09678418, -0.18628806, 0.27886807, -1.13520398, 1.48851587, -0.82215223, 0.17087277];
+  return t * Math.exp(-x * x + c.reduceRight((acc, k) => k + t * acc, 0));
+}
+function kupiecPValue(exceeded, days, level) {
+  const loglik = p => (exceeded ? exceeded * Math.log(p) : 0) + (days - exceeded ? (days - exceeded) * Math.log(1 - p) : 0);
+  const ratio = 2 * (loglik(exceeded / days) - loglik(1 - level));
+  return erfc(Math.sqrt(Math.max(0, ratio) / 2));
+}
+function kupiec(data, { start, end }, model, side, column) {
+  const loss = data.series[model][side].loss.slice(start, end), limit = data.series[model][side][column].slice(start, end);
+  const level = Number(column.split("_")[1].replace("%", "")) / 100, days = loss.length;
+  const exceeded = loss.filter((v, i) => v > limit[i]).length, expected = days * (1 - level);
+  return { model, side, var: column, days, exceeded, expected, average: sum(limit) / days,
+    // With less than one day expected above the VaR, the test says nothing
+    p_value: expected >= 0.9999 ? kupiecPValue(exceeded, days, level) : null };
+}
+
+const two = n => String(n).padStart(2, "0");
+// Time of day of a slot: the hour, or the quarter-hour counted from midnight
+const slotName = slot => state.resolution === "quarter" ? `${two(Math.floor(slot / 4))}:${two((slot % 4) * 15)}` : `${two(slot)}:00`;
+
+const NO_QUARTERS = "No quarter forecasts here. The live test saves them from 16 December 2026.";
+
+function liveSection(root) {
+  const live = DATA.live;
+  if (!live) return empty(root, "python -m elpris.live snapshot", "live forecasts");
+  const row = el("div", { class: "filters" }, root);
+  areaFilter(row, render);
+  resolutionFilter(row, render);
+  const area = live.areas[state.area];
+  const update = results(root, box => liveResults(box, live, area));
+  if (area) dateFilter(row, "live", area.scores[0].day, area.scores[area.scores.length - 1].day, update);
+  update();
+}
+
+function liveResults(root, live, area) {
+  el("p", { class: "note" }, root, `Every morning before the capacity bids close at ${live.bids}, the models are trained on all days up to today and forecast tomorrow. The forecasts are saved with the time they were made and scored once the prices are known.`
+    + (live.waiting.length ? ` Waiting for prices: ${live.waiting.map(dayName).join(", ")}.` : ""));
+  if (!area) return empty(root, "python -m elpris.live score", "scored days");
+  const quarterly = state.resolution === "quarter";
+  const key = model => quarterly ? `${model}_quarters` : model;
+  const all = area.scores;
+  const period = chosen("live", all[0].day, all[all.length - 1].day);
+  const scores = all.filter(s => s.day >= period.from && s.day <= period.to);
+  if (!scores.length) return el("p", { class: "empty" }, root, `No live forecasts for ${periodName(period)}.`);
+  const before = scores.filter(s => s.before_bids).length;
+  const scored = model => scores.map(s => s[key(model)]).filter(v => v !== null && v !== undefined);
+  const mean = model => { const v = scored(model); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+  const quarterDays = scored(live.models[0]).length;
+  tiles(root, [
+    { label: "Days scored", value: String(scores.length), note: `${before} made before ${live.bids}${quarterly ? ` · ${quarterDays} with quarter forecasts` : ""}` },
+    ...live.models.map(model => ({ label: `Mean error, ${NAMES[model]}`, value: fmt(mean(model)), note: `EUR/MWh against the ${quarterly ? "quarter-hour" : "hourly"} prices` })),
+  ]);
+  const grid = el("div", { class: "grid2" }, root);
+  const daily = card(grid, "Error per day", `Mean absolute error in ${state.area} against the ${quarterly ? "quarter-hour" : "hourly"} prices, EUR/MWh`);
+  const series = live.models.map(model => ({ key: model, name: NAMES[model], color: colorOf(model), values: scores.map(s => s[key(model)] ?? null) }));
+  const dates = scores.map(s => s.day);
+  if (quarterDays || !quarterly) lineChart(daily.body, { labels: dates, series, tick: dayTick(dates), when: dayName });
+  else el("p", { class: "empty" }, daily.body, NO_QUARTERS);
+  table(daily.tableBox, [
+    { name: "Day", value: s => s.day }, { name: "Made", value: s => s.made_dk },
+    { name: `Before ${live.bids}`, value: s => flag(s.before_bids, "yes", "no") },
+    ...live.models.map(model => ({ name: `${NAMES[model]}, hour`, value: s => fmt(s[model], 2) })),
+    ...live.models.map(model => ({ name: `${NAMES[model]}, quarter`, value: s => fmt(s[`${model}_quarters`], 2) })),
+  ], scores);
+  const last = scores[scores.length - 1];
+  const day = card(grid, dayName(last.day), `Price and forecasts in ${state.area} per ${quarterly ? "quarter-hour" : "hour"} on the ${scores.length > 1 ? "last chosen" : "chosen"} day, EUR/MWh. Made ${last.made_dk.replace("T", " ")}.`);
+  const source = area[state.resolution][last.day];
+  if (!source) { el("p", { class: "empty" }, day.body, NO_QUARTERS); return; }
+  const lines = [{ key: "price", name: "Price", color: colorOf("price"), values: source.price },
+    ...live.models.map(model => ({ key: model, name: NAMES[model], color: colorOf(model), values: source[model] }))];
+  const every = quarterly ? 12 : 3;
+  lineChart(day.body, { labels: source.times, series: lines, tick: (t, i) => i % every === 0 ? t : null, when: t => `${dayName(last.day)}, ${t}` });
+  table(day.tableBox, [{ name: "Time", value: i => source.times[i] },
+    ...lines.map(l => ({ name: l.name, value: i => fmt(l.values[i]) }))], source.times.map((_, i) => i));
+}
+
+function forecastSection(root) {
+  const data = DATA.forecasts;
+  if (!data) return empty(root, "python -m elpris.models", "forecasts");
+  const row = el("div", { class: "filters" }, root);
+  areaFilter(row, render);
+  resolutionFilter(row, render);
+  const quarterly = state.resolution === "quarter";
+  if (quarterly && !data.quarter) return empty(root, "python -m elpris.quarters", "quarter-hour forecasts");
+  const area = data[state.resolution][state.area];
+  const first = area.days[0], last = area.days[area.days.length - 1];
+  const update = results(root, box => forecastResults(box, area, chosen("test", first, last)));
+  dateFilter(row, "test", first, last, update);
+  update();
+}
+
+function forecastResults(root, area, period) {
+  const quarterly = state.resolution === "quarter";
+  const span = positions(area.days, period), days = span.end - span.start;
+  el("p", { class: "note" }, root, `Walk-forward test: the models are retrained every week on all earlier days. CW and Gas are corrected for half of their average error in the same hour over the last 28 days. `
+    + (quarterly ? "Against the quarter-hour prices: each hourly forecast gets a ramp through the hours around it and last week's shape inside the hour, weighted by least squares on earlier quarter-hour prices. The baseline is the price of the same quarter yesterday." : "Against the hourly prices, the average of the four quarter-hour prices since October 2025.")
+    + (days < 30 ? " A few days say little about which model is best." : ""));
+  const errors = Object.keys(area.error_sums).map(model => ({ model, known: !DATA.not_known.includes(model), mae: meanErrors(area, span, model) }));
+  const byName = Object.fromEntries(errors.map(r => [r.model, r]));
+  for (const r of errors) r.vs_yesterday = byName.yesterday.mae ? r.mae / byName.yesterday.mae - 1 : null;
+  const best = errors.filter(r => r.known).sort((a, b) => a.mae - b.mae)[0];
+  const against = r => r.vs_yesterday === null ? "–" : pct(r.vs_yesterday);
+  tiles(root, [
+    { label: "Lowest error, known before the auction", value: NAMES[best.model], note: `${fmt(best.mae)} EUR/MWh, ${against(best)} against yesterday's price` },
+    ...["yesterday", "lightgbm_c", "lightgbm_cw", "lightgbm_gas"].filter(m => m !== best.model).map(m => (
+      { label: NAMES[m], value: fmt(byName[m].mae), note: m === "yesterday" ? "EUR/MWh, the baseline" : `EUR/MWh, ${against(byName[m])} against yesterday's price` })),
+  ]);
+  const models = DATA.chart_models;
+  const series = source => models.map(m => ({ key: m, name: NAMES[m], color: colorOf(m), values: source[m] }));
+  const rows = chosenRows(area, span);
+  const perHour = quarterly ? 4 : 1, unit = quarterly ? "quarter-hour" : "hour";
+
+  if (days <= PRICE_CHART_DAYS) {
+    const chart = card(root, "Price and forecasts", `${state.area} per ${unit}, ${periodName(period)}, EUR/MWh`);
+    const lines = [{ key: "price", name: "Price", color: colorOf("price"), values: rows.map(r => area.price[r.row]) },
+      ...["lightgbm_cw", "lightgbm_gas", "lightgbm_c"].map(m => ({ key: m, name: NAMES[m], color: colorOf(m), values: rows.map(r => area.forecasts[m][r.row]) }))];
+    const every = Math.ceil(days / 8), index = day => area.days.indexOf(day) - span.start;
+    const tick = days === 1
+      ? r => r.slot % (3 * perHour) === 0 ? slotName(r.slot) : null
+      : (r, i) => (i === 0 || rows[i - 1].day !== r.day) && index(r.day) % every === 0 ? shortDay(r.day) : null;
+    lineChart(chart.body, { labels: rows, series: lines, tick, when: r => `${dayName(r.day)}, ${slotName(r.slot)}`, height: 300 });
+    table(chart.tableBox, [{ name: "Time", value: i => `${rows[i].day} ${slotName(rows[i].slot)}` }, ...lines.map(l => ({ name: l.name, value: i => fmt(l.values[i]) }))], rows.map((_, i) => i));
+  }
+  if (days > 1) {
+    const dates = area.days.slice(span.start, span.end), values = errorsByDay(area, span);
+    const chart = card(root, "Error per day", `Mean absolute error in ${state.area}, ${periodName(period)}, EUR/MWh`);
+    lineChart(chart.body, { labels: dates, series: series(values), tick: dayTick(dates), when: dayName, height: 280 });
+    table(chart.tableBox, [{ name: "Day", value: i => dayName(dates[i]) }, ...models.map(m => ({ name: NAMES[m], value: i => fmt(values[m][i]) }))], dates.map((_, i) => i));
+  }
+  const grid = el("div", { class: "grid2" }, root);
+  const slots = Array.from({ length: 24 * perHour }, (_, i) => i);
+  const byTimeValues = errorsByTime(area, rows, slots.length);
+  const byTime = card(grid, `Error by ${unit} of the day`, `${days === 1 ? "Absolute" : "Mean absolute"} error in ${state.area}, ${periodName(period)}, EUR/MWh`);
+  lineChart(byTime.body, { labels: slots, series: series(byTimeValues), tick: t => t % (3 * perHour) === 0 ? slotName(t) : null, when: slotName });
+  table(byTime.tableBox, [{ name: "Time", value: t => slotName(t) }, ...models.map(m => ({ name: NAMES[m], value: t => fmt(byTimeValues[m][t]) }))], slots);
+  const all = card(grid, "All models", `Mean absolute error, ${periodName(period)}, EUR/MWh`);
+  all.body.classList.add("tablewrap");
+  errors.sort((a, b) => a.mae - b.mae);
+  const cols = [
+    { name: "Model", value: r => NAMES[r.model], text: true },
+    { name: "Known before the auction", value: r => flag(r.known, "yes", "no") },
+    { name: "Error", value: r => fmt(r.mae, 2) },
+    { name: "Against yesterday", value: against },
+  ];
+  table(all.body, cols, errors);
+  table(all.tableBox, cols, errors);
+}
+
+function riskSection(root) {
+  const data = DATA.risk;
+  if (!data) return empty(root, "python -m elpris.backtest", "VaR backtest");
+  const riskName = m => m === "yesterday" ? "Historical simulation" : NAMES[m];
+  const row = el("div", { class: "filters" }, root);
+  select(row, "Forecast", Object.keys(data.series).map(m => [m, riskName(m)]), state.riskModel, v => { state.riskModel = v; render(); });
+  select(row, "VaR", [["filtered", "Filtered"], ["plain", "Plain"]], state.riskVar, v => { state.riskVar = v; render(); });
+  select(row, "Level", [["95%", "95%"], ["99%", "99%"]], state.riskLevel, v => { state.riskLevel = v; render(); });
+  const first = data.days[0], last = data.days[data.days.length - 1];
+  const update = results(root, box => riskResults(box, data, riskName, chosen("test", first, last)));
+  dateFilter(row, "test", first, last, update);
+  update();
+}
+
+function riskResults(root, data, riskName, period) {
+  const span = positions(data.days, period), days = data.days.slice(span.start, span.end);
+  const cutOut = values => values.slice(span.start, span.end);
+  el("p", { class: "note" }, root, "A buyer buys 10 MW in DK1 for every hour at the forecast and sells at spot; a seller has the opposite position. The plain VaR is the quantile of the last 365 days; the filtered VaR scales past losses to the recent volatility. A Kupiec p-value below 0.05 rejects the VaR. The test needs at least one expected day above the VaR: 20 days at 95% and 100 days at 99%.");
+  const column = `${state.riskVar}_${state.riskLevel}`;
+  const sides = data.series[state.riskModel];
+  const test = side => kupiec(data, span, state.riskModel, side, column);
+  const verdict = k => k.p_value === null ? "too few days to test" : `p = ${fmt(k.p_value, 3)} · ${k.p_value < 0.05 ? "✕ rejected" : "✓ passes"}`;
+  const tile = side => {
+    const k = test(side);
+    return { label: `Days above the ${side}'s VaR`, value: `${k.exceeded} of ${k.days}`, note: `${fmt(k.expected)} expected · ${verdict(k)}` };
+  };
+  tiles(root, [tile("buyer"), tile("seller"),
+    { label: "Average VaR of the buyer", value: fmt(test("buyer").average, 0), note: "EUR per day" },
+    { label: "Average VaR of the seller", value: fmt(test("seller").average, 0), note: "EUR per day" }]);
+  const chart = card(root, `Daily error and ${state.riskLevel} ${state.riskVar} VaR, ${riskName(state.riskModel)}`, "EUR per day for 10 MW in DK1. Up means the price ended above the forecast, a loss for the seller.");
+  const error = cutOut(sides.seller.loss), sellerVar = cutOut(sides.seller[column]), buyerVar = cutOut(sides.buyer[column]);
+  varChart(chart.body, { days, error, sellerVar, buyerVar, color: colorOf(state.riskModel), name: riskName(state.riskModel) });
+  table(chart.tableBox, [{ name: "Day", value: i => days[i] }, { name: "Spot minus forecast", value: i => fmt(error[i], 0) },
+    { name: "VaR seller", value: i => fmt(sellerVar[i], 0) }, { name: "VaR buyer", value: i => fmt(buyerVar[i], 0) }], days.map((_, i) => i));
+  const tests = Object.entries(data.series).flatMap(([model, both]) => Object.keys(both).flatMap(side =>
+    Object.keys(both[side]).filter(name => name !== "loss").map(name => kupiec(data, span, model, side, name))));
+  const every = card(root, "Kupiec test of every VaR", `${periodName(period)}, ${days.length} ${days.length === 1 ? "day" : "days"}. Average VaR in EUR per day.`);
+  every.body.classList.add("tablewrap");
+  const cols = [
+    { name: "Forecast", value: k => riskName(k.model), text: true }, { name: "Side", value: k => k.side, text: true },
+    { name: "VaR", value: k => k.var.replace("_", " "), text: true }, { name: "Average VaR", value: k => fmt(k.average, 0) },
+    { name: "Days above", value: k => k.exceeded }, { name: "Expected", value: k => fmt(k.expected) },
+    { name: "p-value", value: k => fmt(k.p_value, 3) }, { name: "Result", value: k => k.p_value === null ? "too few days" : flag(k.p_value >= 0.05, "passes", "rejected") },
+  ];
+  table(every.body, cols, tests);
+  table(every.tableBox, cols, tests);
+}
+
+function tradingSection(root) {
+  const data = DATA.trading;
+  if (!data) return empty(root, "python -m elpris.trade", "trading results");
+  const costNames = { none: "No losses or CBAM", losses: "Losses", "cbam 1.70": "Losses and CBAM 1.70", "cbam 6.19": "Losses and CBAM 6.19" };
+  const row = el("div", { class: "filters" }, root);
+  select(row, "British price", [["known", "Known (upper limit)"], ["yesterday", "Yesterday's"]], state.british, v => { state.british = v; render(); });
+  select(row, "Costs", data.costs.map(c => [c, costNames[c] || c]), state.costs, v => { state.costs = v; render(); });
+  select(row, "Safety margin", [["none", "None"], ["chosen", "Chosen on validation"]], state.margin, v => { state.margin = v; render(); });
+  const first = data.days[0], last = data.days[data.days.length - 1];
+  const update = results(root, box => tradingResults(box, data, costNames, chosen("test", first, last)));
+  dateFilter(row, "test", first, last, update);
+  update();
+}
+
+function tradingResults(root, data, costNames, period) {
+  const span = positions(data.days, period), days = data.days.slice(span.start, span.end);
+  el("p", { class: "note" }, root, "1 MW of capacity on Viking Link is bid each hour towards the area with the higher expected price, at the expected spread after costs, minus the margin. The capacity bids close at 09:50 the day before, before both day-ahead auctions, so a trader does not know the British price.");
+  const daily = data.daily[state.british][state.costs];
+  const keys = state.margin === "none"
+    ? ["perfect", "lightgbm_cw", "lightgbm_gas", "lightgbm_gas_early", "lightgbm_cw_early", "yesterday"]
+    : DATA.margin_models.map(m => `${m} margin`);
+  const label = key => key.endsWith(" margin")
+    ? `${NAMES[key.replace(" margin", "")]}, margin ${fmt(data.chosen[key.replace(" margin", "")][state.british], 0)}`
+    : key === "yesterday" ? "Yesterday's DK1 price" : NAMES[key];
+  const total = key => ({ result: sum(daily[key].result.slice(span.start, span.end)), won: sum(daily[key].won.slice(span.start, span.end)) });
+  const cumulative = key => { let soFar = 0; return daily[key].result.slice(span.start, span.end).map(v => soFar += v); };
+  tiles(root, keys.filter(k => k !== "perfect").slice(0, 4).map(key => ({
+    label: label(key), value: `${fmt(total(key).result, 0)} EUR`, note: `${fmt(total(key).won, 0)} hours won`,
+  })));
+  const chart = card(root, "Cumulative result", `EUR for 1 MW, ${costNames[state.costs] || state.costs}, British price ${state.british === "known" ? "known" : "from yesterday"}, ${periodName(period)}`);
+  const series = keys.map(key => ({ key, name: label(key), color: colorOf(key), values: cumulative(key) }));
+  lineChart(chart.body, { labels: days, series, digits: 0, zero: true, smooth: true, height: 320, tick: dayTick(days), when: dayName });
+  table(chart.tableBox, [{ name: "Forecast", value: k => label(k), text: true }, { name: "Result, EUR", value: k => fmt(total(k).result, 0) }, { name: "Hours won", value: k => fmt(total(k).won, 0) }], keys);
+}
+
+const TABS = [["live", "Live test", liveSection], ["forecasts", "Forecasts", forecastSection], ["risk", "Risk", riskSection], ["trading", "Trading", tradingSection]];
+
+function render() {
+  redraws = [];
+  const main = document.getElementById("main");
+  main.replaceChildren();
+  const [, , section] = TABS.find(([key]) => key === state.tab);
+  const root = el("section", { role: "tabpanel" }, main);
+  section(root);  // draws its charts itself, once the results are laid out
+  for (const button of document.querySelectorAll("nav button")) button.setAttribute("aria-selected", String(button.dataset.tab === state.tab));
+}
+
+document.getElementById("made").textContent = `Made ${DATA.made}. All results come from data the models had not seen.`;
+const nav = document.getElementById("tabs");
+for (const [key, title] of TABS) {
+  const button = el("button", { type: "button", role: "tab", "data-tab": key }, nav, title);
+  button.addEventListener("click", () => { state.tab = key; location.hash = key; render(); });
+}
+if (TABS.some(([key]) => `#${key}` === location.hash)) state.tab = location.hash.slice(1);
+render();
+let resizeTimer;
+window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => redraws.forEach(draw => draw()), 120); });
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+</script>
+</body>
+</html>

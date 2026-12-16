@@ -6,9 +6,12 @@ import pytest
 
 from elpris.quarters import (
     add_parts,
+    forecast_quarters,
     hourly_slope,
+    profile_before,
     quarter_forecast,
     walk_forward_weights,
+    yesterday_quarters,
 )
 
 
@@ -32,6 +35,10 @@ def make_quarters(hours: pd.DataFrame) -> pd.DataFrame:
     quarters["quarter"] = np.tile(range(4), len(hours))
     noise = np.random.default_rng(1).normal(0, 3, len(quarters))
     quarters["price_eur"] = 90 + 4 * quarters["quarter"] + noise
+    start = pd.to_datetime(quarters["hour_utc"]) + pd.to_timedelta(
+        quarters["quarter"] * 15, unit="m"
+    )
+    quarters["time_utc"] = start.dt.strftime("%Y-%m-%dT%H:%M:%S")
     return quarters.reset_index(drop=True)
 
 
@@ -77,3 +84,48 @@ def test_layer_keeps_the_hourly_forecast():
     fitted = data.dropna(subset=["quarters"])
     hourly = fitted.groupby("hour_utc")[["quarters", "lightgbm_cw"]].mean()
     assert np.allclose(hourly["quarters"], hourly["lightgbm_cw"])
+
+
+def test_live_profile_is_the_same_as_in_the_backtest():
+    hours = make_hours(10)
+    quarters = make_quarters(hours)
+    backtest = add_parts(quarters, hours)
+    backtest = backtest[backtest["day"] == "2025-11-09"]
+
+    live = profile_before("2025-11-09", quarters)
+
+    both = backtest.merge(live, on=["area", "hour", "quarter"], suffixes=("", "_live"))
+    assert len(both) == 96
+    assert np.allclose(both["profile"], both["profile_live"])
+    # Without 7 whole days before it, there is no profile
+    assert profile_before("2025-11-05", quarters).empty
+
+
+def test_live_quarters_keep_the_hourly_forecast_and_follow_the_ramp():
+    hours = make_hours(1)
+    hours["lightgbm_cw"] = np.arange(24) * 10.0  # rises 10 every hour
+    no_history = make_quarters(hours).iloc[:0]
+    weights = {"lightgbm_cw": {"ramp": 1.0, "profile": 0.5}}
+
+    result = forecast_quarters(hours, ["lightgbm_cw"], no_history, weights)
+
+    assert len(result) == 96
+    hourly = result.groupby("hour_utc")["lightgbm_cw"].mean().to_numpy()
+    assert np.allclose(hourly, hours["lightgbm_cw"])
+    # Quarter centres lie 3/8 and 1/8 of an hour from the centre of the hour
+    noon = result[result["hour_utc"] == hours.loc[12, "hour_utc"]]["lightgbm_cw"]
+    assert np.allclose(noon, 120 + 10 * np.array([-3, -1, 1, 3]) / 8)
+
+
+def test_yesterday_uses_the_same_quarter_or_the_hourly_price_before():
+    quarters = pd.DataFrame(
+        {
+            "time_utc": ["2025-10-01T10:15:00", "2025-10-02T10:15:00"],
+            "hour_utc": ["2025-10-01T10:00:00", "2025-10-02T10:00:00"],
+            "area": "DK1",
+            "price_eur": [50.0, 70.0],
+        }
+    )
+    hours = quarters[["hour_utc", "area"]].assign(yesterday=[40.0, 45.0])
+
+    assert yesterday_quarters(quarters, hours).tolist() == [40.0, 50.0]
