@@ -19,13 +19,15 @@ British price forecast, the main test assumes the British price is known, which 
 strategy. A second test uses yesterday's British price instead.
 """
 
+import sys
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
 from elpris.backtest import FIGURE_PATH
 from elpris.baseline import TEST_END, TEST_START
-from elpris.database import DB_PATH, query
+from elpris.database import DB_PATH, latest, query
 from elpris.models import (
     CALENDAR,
     PRICES,
@@ -407,6 +409,11 @@ def daily_results(
 
 
 if __name__ == "__main__":
+    if (latest("viking_auctions", "hour_utc") or "") < TEST_END:
+        sys.exit(
+            "The trading test needs JAO's auction results for Viking Link, which scripts can no "
+            "longer download. The results are in docs/details.md."
+        )
     hours = prepare(TEST_START, TEST_END)
 
     days = hours["hour_dk"].str[:10].nunique()

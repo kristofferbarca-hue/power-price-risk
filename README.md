@@ -28,8 +28,8 @@ November 2026:
 - **Gas sets the price level.** The best model forecasts the price relative to the cost of running a gas plant. That
   kept it on track when gas prices almost tripled in the autumn of 2026.
 - **Risk has to follow volatility.** A plain Value at Risk based on the last 365 days mostly fails its backtest. Scaled
-  to recent volatility, it passes at both 95% and 99%.
-- **Selling at a fixed price is riskier than buying.** Price spikes go up, so the seller's 99% VaR is about 65% higher
+  to recent volatility, it passes at 95%. At 99% the result is borderline, as only about four days test it.
+- **Selling at a fixed price is riskier than buying.** Price spikes go up, so the seller's 99% VaR is 65-75% higher
   than the buyer's.
 - **A good forecast is not enough to trade Viking Link.** Capacity costs, cable losses and the EU's carbon border
   charge take the profit, even when the British price is assumed known. Bidding more carefully gives a small profit,
@@ -58,7 +58,8 @@ All tables, model choices and things that did not work are in **[the details](do
 
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/kristofferbarca-hue/power-price-risk/blob/main/notebooks/run_project.ipynb)
 
-The notebook runs the whole project step by step in about 25 minutes. On your own computer, with
+The notebook runs the project step by step in about 25 minutes. The trading test is skipped in a new copy, because JAO
+stopped scripts from downloading the Viking Link auction results in December 2026. On your own computer, with
 [conda](https://docs.conda.io):
 
 ```bash

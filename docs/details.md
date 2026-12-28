@@ -272,6 +272,12 @@ On the validation period, January to September 2025, the filtered VaR passed for
 Moving the weekly retraining by a few days changes the days above the plain 99% VaR by one or two, which shows how few
 days the test at 99% rests on.
 
+**How stable are the results?** The data was downloaded again from scratch on 28 December 2026. Open-Meteo's archive had
+changed slightly (temperatures by 0.1 degrees and some radiation values), and everything else was identical up to the
+last days. The errors of CW and Gas moved by at most 0.1 EUR/MWh, and every filtered 95% VaR still passed. The buyer's
+filtered 99% VaR for the gas model was broken on 9 days instead of 6, which just fails the test (p = 0.045). The pass at
+99% should therefore not be relied on.
+
 **Risk at the end of the test period**, in EUR per day. The plain numbers use the 365 days up to 30 November 2026. The
 filtered numbers are for 1 December 2026, scaled to the high volatility at the end of November:
 
@@ -480,6 +486,10 @@ and the British auction at EPEX are left out.
 Install the project and build the database as described in the [README](../README.md#run-it). JAO allows two days per
 request, which is why the first download takes about ten minutes. Later runs only fetch the days since the last run,
 plus two days in case they were corrected. Delete `data/elpris.db` to download everything again.
+
+Since late December 2026, JAO refuses scripts that ask for the Viking Link auction results. A new copy of the project
+therefore skips the trading test, and everything else runs. The trading results above were made with data downloaded
+before that.
 
 ```bash
 python -m elpris.models

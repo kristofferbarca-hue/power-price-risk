@@ -78,7 +78,7 @@ def test_other_failures_stop_the_build(monkeypatch):
     monkeypatch.setattr(build_module, "run_script", lambda path: None)
     steps, _ = failing_steps(requests.ConnectionError("down"))
 
-    # Without may_fail, as in python -m elpris.build, every failure stops it
+    # Without may_fail, every failure stops it
     with pytest.raises(requests.ConnectionError):
         build_module.build(steps=steps)
     # A programming error is never skipped
@@ -87,7 +87,7 @@ def test_other_failures_stop_the_build(monkeypatch):
         build_module.build(may_fail=build_module.OPTIONAL_TABLES, steps=steps)
 
 
-def test_the_live_forecasts_need_prices_weather_and_fuels():
+def test_forecasts_of_tomorrow_need_prices_weather_and_fuels():
     from elpris.build import OPTIONAL_TABLES, update_steps
 
     tables = {table for table, _ in update_steps()}

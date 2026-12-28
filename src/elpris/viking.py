@@ -27,6 +27,8 @@ def post(params: dict, attempts: int = 3) -> list:
             break
         print("Rate limit reached for JAO, waiting 60 seconds")
         time.sleep(60)
+    if response.status_code == 403:
+        response.raise_for_status()  # JAO turned the request away, with a page that is not JSON
     answer = response.json()
     if isinstance(answer, list):
         return answer

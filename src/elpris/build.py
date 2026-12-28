@@ -123,7 +123,9 @@ def build(
         except (requests.RequestException, ValueError) as error:
             if table not in may_fail:
                 raise
-            print(f"Warning: {table} not updated, using the stored data ({error})")
+            print(
+                f"Warning: {table} not updated, using the data already stored, if any ({error})"
+            )
             failed.append(table)
     run_script(SQL_DIR / "create_prices.sql")
     run_script(SQL_DIR / "create_features.sql")
@@ -131,7 +133,8 @@ def build(
 
 
 if __name__ == "__main__":
-    build()
+    # JAO has refused scripts since December 2026. Only the trading test needs its auctions.
+    build(may_fail=frozenset({"viking_auctions"}))
     print(
         query("""
             SELECT area, COUNT(*) AS hours, MIN(hour_dk) AS first, MAX(hour_dk) AS last
