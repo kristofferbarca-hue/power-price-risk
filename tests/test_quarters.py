@@ -86,22 +86,24 @@ def test_layer_keeps_the_hourly_forecast():
     assert np.allclose(hourly["quarters"], hourly["lightgbm_cw"])
 
 
-def test_live_profile_is_the_same_as_in_the_backtest():
+def test_profile_of_one_day_is_the_same_as_in_the_backtest():
     hours = make_hours(10)
     quarters = make_quarters(hours)
     backtest = add_parts(quarters, hours)
     backtest = backtest[backtest["day"] == "2025-11-09"]
 
-    live = profile_before("2025-11-09", quarters)
+    one_day = profile_before("2025-11-09", quarters)
 
-    both = backtest.merge(live, on=["area", "hour", "quarter"], suffixes=("", "_live"))
+    both = backtest.merge(
+        one_day, on=["area", "hour", "quarter"], suffixes=("", "_one_day")
+    )
     assert len(both) == 96
-    assert np.allclose(both["profile"], both["profile_live"])
+    assert np.allclose(both["profile"], both["profile_one_day"])
     # Without 7 whole days before it, there is no profile
     assert profile_before("2025-11-05", quarters).empty
 
 
-def test_live_quarters_keep_the_hourly_forecast_and_follow_the_ramp():
+def test_quarters_of_one_day_keep_the_hourly_forecast_and_follow_the_ramp():
     hours = make_hours(1)
     hours["lightgbm_cw"] = np.arange(24) * 10.0  # rises 10 every hour
     no_history = make_quarters(hours).iloc[:0]

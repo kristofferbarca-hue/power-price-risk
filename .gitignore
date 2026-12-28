@@ -1,11 +1,6 @@
-# Data hentes med koden og skal ikke i Git
+# The data is downloaded by the code
 data/*
 !data/.gitkeep
-
-# Private arbejdsnoter
-PLAN.md
-CLAUDE.md
-.claude/
 
 __pycache__/
 *.egg-info/
@@ -15,3 +10,4 @@ __pycache__/
 .DS_Store
 .env
 .vscode/
+.claude/

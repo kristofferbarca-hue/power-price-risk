@@ -27,9 +27,9 @@ NAMES = {
     "price_eur": "Actual price",
     "yesterday": "Yesterday's price",
     "ridge_a": "Ridge A",
-    "lightgbm_c": "LightGBM C",
-    "lightgbm_cw": "LightGBM C + Open-Meteo weather",
-    "lightgbm_gas": "LightGBM C + Open-Meteo + gas and CO2",
+    "lightgbm_c": "LightGBM, no weather (C)",
+    "lightgbm_cw": "LightGBM + weather (CW)",
+    "lightgbm_gas": "LightGBM + weather + gas",
     "lightgbm_cb": "LightGBM C + Energinet weather (after the auction)",
 }
 COMPARED = [

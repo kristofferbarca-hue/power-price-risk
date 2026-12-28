@@ -20,13 +20,13 @@ from elpris.risk import (
 )
 
 FIGURE_PATH = Path(__file__).parents[2] / "figures" / "var_backtest.png"
-FIGURE_MODELS = ["lightgbm_cw", "lightgbm_gas"]  # one panel each, on the same scale
+FIGURE_MODELS = ["lightgbm_gas"]  # one panel each, on the same scale
 VAR_PATH = DB_PATH.parent / "var_backtest.csv"  # used by elpris.dashboard
 NAMES = {
     "ridge_a": "Ridge A",
     "lightgbm_c": "LightGBM C",
-    "lightgbm_cw": "LightGBM C + Open-Meteo",
-    "lightgbm_gas": "LightGBM C + Open-Meteo + gas and CO2",
+    "lightgbm_cw": "LightGBM + weather (CW)",
+    "lightgbm_gas": "LightGBM + weather + gas",
 }
 
 
@@ -101,10 +101,11 @@ def plot_backtest(
         sharex=True,
         sharey=True,
         layout="constrained",
+        squeeze=False,
     )
+    axes = axes[:, 0]
     for axis, (model, series) in zip(axes, panels.items()):
         plot_backtest_panel(axis, model, *series)
-    axes[-1].set_ylabel("")
     path.parent.mkdir(exist_ok=True)
     figure.savefig(path, dpi=150)
     plt.close(figure)
@@ -151,7 +152,7 @@ def plot_backtest_panel(
     axis.grid(axis="y", color="#e5e5e5", linewidth=0.8)
     axis.set_axisbelow(True)
     axis.spines[:].set_visible(False)
-    axis.margins(x=0.01, y=0.05)
+    axis.margins(x=0.01, y=0.12)
     axis.set_ylabel("Thousand EUR per day for 10 MW")
     title = f"Daily error of the {NAMES[model]} forecast in {AREA}, in EUR for 10 MW"
     axis.set_title(title, loc="left")

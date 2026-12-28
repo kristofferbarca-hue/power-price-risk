@@ -63,7 +63,7 @@ def test_a_source_that_may_fail_is_skipped(monkeypatch):
         requests.exceptions.JSONDecodeError("Expecting value", "", 0)
     )
 
-    failed = build_module.build(may_fail=build_module.NOT_NEEDED_FOR_LIVE, steps=steps)
+    failed = build_module.build(may_fail=build_module.OPTIONAL_TABLES, steps=steps)
 
     assert failed == ["viking_auctions"]
     assert ran == ["DayAheadPrices", "gas_prices"]
@@ -84,13 +84,13 @@ def test_other_failures_stop_the_build(monkeypatch):
     # A programming error is never skipped
     steps, _ = failing_steps(KeyError("hour_utc"))
     with pytest.raises(KeyError):
-        build_module.build(may_fail=build_module.NOT_NEEDED_FOR_LIVE, steps=steps)
+        build_module.build(may_fail=build_module.OPTIONAL_TABLES, steps=steps)
 
 
 def test_the_live_forecasts_need_prices_weather_and_fuels():
-    from elpris.build import NOT_NEEDED_FOR_LIVE, update_steps
+    from elpris.build import OPTIONAL_TABLES, update_steps
 
     tables = {table for table, _ in update_steps()}
-    assert NOT_NEEDED_FOR_LIVE < tables
+    assert OPTIONAL_TABLES < tables
     for needed in ["DayAheadPrices", "weather_forecasts", "gas_prices", "co2_auctions"]:
-        assert needed not in NOT_NEEDED_FOR_LIVE
+        assert needed not in OPTIONAL_TABLES

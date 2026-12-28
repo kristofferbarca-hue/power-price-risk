@@ -462,7 +462,7 @@ function flag(ok, okText, badText) {
 
 // ---- sections --------------------------------------------------------------------------------
 let redraws = [];
-const state = { tab: "live", area: "DK1", resolution: "hour", riskModel: "lightgbm_gas", riskVar: "filtered", riskLevel: "95%", british: "known", costs: "cbam 1.70", margin: "none" };
+const state = { tab: "forecasts", area: "DK1", resolution: "hour", riskModel: "lightgbm_gas", riskVar: "filtered", riskLevel: "95%", british: "known", costs: "cbam 1.70", margin: "none" };
 
 function areaFilter(row, rerender) {
   select(row, "Area", AREAS.map(a => [a, a]), state.area, value => { state.area = value; rerender(); });
@@ -472,9 +472,9 @@ function resolutionFilter(row, rerender) {
   select(row, "Resolution", [["hour", "Hour"], ["quarter", "Quarter-hour"]], state.resolution, value => { state.resolution = value; rerender(); });
 }
 // ---- the chosen dates ------------------------------------------------------------------------
-// The live test has its own dates; the other tabs share theirs, as they cover the same test period.
+// The tabs share their dates, as they cover the same test period.
 const PRICE_CHART_DAYS = 14;  // the longest period shown with the price of every hour
-const ranges = { live: { from: null, to: null }, test: { from: null, to: null } };  // null: to the end of the data
+const ranges = { test: { from: null, to: null } };  // null: to the end of the data
 const addDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 const dayCount = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / 864e5) + 1;
 const clamp = (day, first, last) => day < first ? first : day > last ? last : day;
@@ -599,62 +599,6 @@ function kupiec(data, { start, end }, model, side, column) {
 const two = n => String(n).padStart(2, "0");
 // Time of day of a slot: the hour, or the quarter-hour counted from midnight
 const slotName = slot => state.resolution === "quarter" ? `${two(Math.floor(slot / 4))}:${two((slot % 4) * 15)}` : `${two(slot)}:00`;
-
-const NO_QUARTERS = "No quarter forecasts here. The live test saves them from 16 December 2026.";
-
-function liveSection(root) {
-  const live = DATA.live;
-  if (!live) return empty(root, "python -m elpris.live snapshot", "live forecasts");
-  const row = el("div", { class: "filters" }, root);
-  areaFilter(row, render);
-  resolutionFilter(row, render);
-  const area = live.areas[state.area];
-  const update = results(root, box => liveResults(box, live, area));
-  if (area) dateFilter(row, "live", area.scores[0].day, area.scores[area.scores.length - 1].day, update);
-  update();
-}
-
-function liveResults(root, live, area) {
-  el("p", { class: "note" }, root, `Every morning before the capacity bids close at ${live.bids}, the models are trained on all days up to today and forecast tomorrow. The forecasts are saved with the time they were made and scored once the prices are known.`
-    + (live.waiting.length ? ` Waiting for prices: ${live.waiting.map(dayName).join(", ")}.` : ""));
-  if (!area) return empty(root, "python -m elpris.live score", "scored days");
-  const quarterly = state.resolution === "quarter";
-  const key = model => quarterly ? `${model}_quarters` : model;
-  const all = area.scores;
-  const period = chosen("live", all[0].day, all[all.length - 1].day);
-  const scores = all.filter(s => s.day >= period.from && s.day <= period.to);
-  if (!scores.length) return el("p", { class: "empty" }, root, `No live forecasts for ${periodName(period)}.`);
-  const before = scores.filter(s => s.before_bids).length;
-  const scored = model => scores.map(s => s[key(model)]).filter(v => v !== null && v !== undefined);
-  const mean = model => { const v = scored(model); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
-  const quarterDays = scored(live.models[0]).length;
-  tiles(root, [
-    { label: "Days scored", value: String(scores.length), note: `${before} made before ${live.bids}${quarterly ? ` · ${quarterDays} with quarter forecasts` : ""}` },
-    ...live.models.map(model => ({ label: `Mean error, ${NAMES[model]}`, value: fmt(mean(model)), note: `EUR/MWh against the ${quarterly ? "quarter-hour" : "hourly"} prices` })),
-  ]);
-  const grid = el("div", { class: "grid2" }, root);
-  const daily = card(grid, "Error per day", `Mean absolute error in ${state.area} against the ${quarterly ? "quarter-hour" : "hourly"} prices, EUR/MWh`);
-  const series = live.models.map(model => ({ key: model, name: NAMES[model], color: colorOf(model), values: scores.map(s => s[key(model)] ?? null) }));
-  const dates = scores.map(s => s.day);
-  if (quarterDays || !quarterly) lineChart(daily.body, { labels: dates, series, tick: dayTick(dates), when: dayName });
-  else el("p", { class: "empty" }, daily.body, NO_QUARTERS);
-  table(daily.tableBox, [
-    { name: "Day", value: s => s.day }, { name: "Made", value: s => s.made_dk },
-    { name: `Before ${live.bids}`, value: s => flag(s.before_bids, "yes", "no") },
-    ...live.models.map(model => ({ name: `${NAMES[model]}, hour`, value: s => fmt(s[model], 2) })),
-    ...live.models.map(model => ({ name: `${NAMES[model]}, quarter`, value: s => fmt(s[`${model}_quarters`], 2) })),
-  ], scores);
-  const last = scores[scores.length - 1];
-  const day = card(grid, dayName(last.day), `Price and forecasts in ${state.area} per ${quarterly ? "quarter-hour" : "hour"} on the ${scores.length > 1 ? "last chosen" : "chosen"} day, EUR/MWh. Made ${last.made_dk.replace("T", " ")}.`);
-  const source = area[state.resolution][last.day];
-  if (!source) { el("p", { class: "empty" }, day.body, NO_QUARTERS); return; }
-  const lines = [{ key: "price", name: "Price", color: colorOf("price"), values: source.price },
-    ...live.models.map(model => ({ key: model, name: NAMES[model], color: colorOf(model), values: source[model] }))];
-  const every = quarterly ? 12 : 3;
-  lineChart(day.body, { labels: source.times, series: lines, tick: (t, i) => i % every === 0 ? t : null, when: t => `${dayName(last.day)}, ${t}` });
-  table(day.tableBox, [{ name: "Time", value: i => source.times[i] },
-    ...lines.map(l => ({ name: l.name, value: i => fmt(l.values[i]) }))], source.times.map((_, i) => i));
-}
 
 function forecastSection(root) {
   const data = DATA.forecasts;
@@ -811,7 +755,7 @@ function tradingResults(root, data, costNames, period) {
   table(chart.tableBox, [{ name: "Forecast", value: k => label(k), text: true }, { name: "Result, EUR", value: k => fmt(total(k).result, 0) }, { name: "Hours won", value: k => fmt(total(k).won, 0) }], keys);
 }
 
-const TABS = [["live", "Live test", liveSection], ["forecasts", "Forecasts", forecastSection], ["risk", "Risk", riskSection], ["trading", "Trading", tradingSection]];
+const TABS = [["forecasts", "Forecasts", forecastSection], ["risk", "Risk", riskSection], ["trading", "Trading", tradingSection]];
 
 function render() {
   redraws = [];

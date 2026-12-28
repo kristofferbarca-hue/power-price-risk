@@ -1,10 +1,10 @@
-"""One HTML file with the performance of the forecasts, the risk measures, trading and the live test.
+"""One HTML file with the performance of the forecasts, the risk measures and trading.
 
     python -m elpris.dashboard
 
 It reads what the other commands saved, so run them first: elpris.models and elpris.quarters for
-the forecasts per hour and quarter-hour, elpris.backtest for the VaR, elpris.trade for trading and
-elpris.live for the live test. A section without its file is shown with the command that creates it.
+the forecasts per hour and quarter-hour, elpris.backtest for the VaR and elpris.trade for trading.
+A section without its file is shown with the command that creates it.
 
 The page holds the values per day, and its script calculates the results for the dates that are chosen.
 """
@@ -17,8 +17,7 @@ import pandas as pd
 
 from elpris.backtest import VAR_PATH
 from elpris.baseline import TEST_END, TEST_START
-from elpris.database import DB_PATH, query
-from elpris.live import AREAS, BIDS, DANISH, LIVE_MODELS, SNAPSHOT_DIR, score
+from elpris.database import DB_PATH
 from elpris.models import FORECASTS_PATH
 from elpris.quarters import QUARTER_FORECASTS_PATH
 from elpris.trade import BRITISH, MARGIN_MODELS, TRADING_PATH
@@ -121,84 +120,11 @@ def trading_section(trading: pd.DataFrame) -> dict:
     }
 
 
-def saved_quarters(path: Path, db_path: Path = DB_PATH) -> dict:
-    """The quarter forecasts of a saved day next to the quarter-hour prices, per area."""
-    saved = pd.read_csv(path)
-    prices = query(
-        "SELECT TimeUTC AS time_utc, PriceArea AS area, DayAheadPriceEUR AS price_eur "
-        f"FROM DayAheadPrices WHERE TimeUTC >= '{saved['time_utc'].min()}' "
-        f"AND TimeUTC <= '{saved['time_utc'].max()}'",
-        db_path,
-    )
-    both = saved.merge(prices, on=["time_utc", "area"])
-    times = pd.to_datetime(both["hour_dk"]) + pd.to_timedelta(
-        both["quarter"] * 15, unit="m"
-    )
-    both["time"] = times.dt.strftime("%H:%M")
-    return by_area(both)
-
-
-def saved_hours(path: Path, db_path: Path = DB_PATH) -> dict:
-    """The hourly forecasts of a saved day next to the prices, per area."""
-    saved = pd.read_csv(path)
-    prices = query(
-        "SELECT hour_utc, area, price_eur FROM prices "
-        f"WHERE hour_utc >= '{saved['hour_utc'].min()}' AND hour_utc <= '{saved['hour_utc'].max()}'",
-        db_path,
-    )
-    both = saved.merge(prices, on=["hour_utc", "area"])
-    return by_area(both.assign(time=both["hour_dk"].str[11:16]))
-
-
-def by_area(rows: pd.DataFrame) -> dict:
-    """The times, prices and live forecasts of one day, per area."""
-    return {
-        area: {
-            "times": list(part["time"]),
-            "price": list(part["price_eur"].round(1)),
-            **{model: list(part[model].round(1)) for model in LIVE_MODELS},
-        }
-        for area, part in rows.groupby("area")
-    }
-
-
-def live_section(
-    folder: Path = SNAPSHOT_DIR / "forecasts", db_path: Path = DB_PATH
-) -> dict:
-    """The scored days of the live test, with the prices and forecasts of each day."""
-    table = score(folder, db_path)
-    models = list(LIVE_MODELS)
-    waiting = sorted(
-        path.stem
-        for path in folder.glob("*.csv")
-        if path.stem not in set(table.get("day", []))
-    )
-    section = {"models": models, "bids": BIDS, "waiting": waiting, "areas": {}}
-    if table.empty:
-        return section
-    hours, quarters = {}, {}
-    for day in table["day"].unique():
-        hours[day] = saved_hours(folder / f"{day}.csv", db_path)
-        quarter_file = folder.parent / "quarters" / f"{day}.csv"
-        if quarter_file.exists():
-            quarters[day] = saved_quarters(quarter_file, db_path)
-    for area in AREAS:
-        rows = table[table["area"] == area].sort_values("day")
-        section["areas"][area] = {
-            "scores": rows.to_dict(orient="records"),
-            "hour": {day: hours[day].get(area) for day in rows["day"]},
-            "quarter": {day: quarters.get(day, {}).get(area) for day in rows["day"]},
-        }
-    return section
-
-
 def collect(
     forecasts_path: Path = FORECASTS_PATH,
     quarters_path: Path = QUARTER_FORECASTS_PATH,
     var_path: Path = VAR_PATH,
     trading_path: Path = TRADING_PATH,
-    live_folder: Path = SNAPSHOT_DIR / "forecasts",
-    db_path: Path = DB_PATH,
 ) -> dict:
     """Everything the page shows. A section is None when its file has not been made yet."""
 
@@ -206,7 +132,7 @@ def collect(
         return section(pd.read_csv(path)) if path.exists() else None
 
     return {
-        "made": pd.Timestamp.now(tz=DANISH).strftime("%Y-%m-%d %H:%M"),
+        "made": pd.Timestamp.now(tz="Europe/Copenhagen").strftime("%Y-%m-%d %H:%M"),
         "test": {"start": TEST_START, "end": TEST_END},
         "names": NAMES,
         "not_known": NOT_KNOWN,
@@ -221,7 +147,6 @@ def collect(
         else None,
         "risk": read(var_path, risk_section),
         "trading": read(trading_path, trading_section),
-        "live": live_section(live_folder, db_path) if live_folder.exists() else None,
     }
 
 

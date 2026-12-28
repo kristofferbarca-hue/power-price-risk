@@ -36,10 +36,10 @@ def first_day_to_fetch(
     return max(start, str(first))
 
 
-# The live forecasts can be made without these: Energinet's forecasts are only used by models B and CB,
+# The best models can forecast tomorrow without these: Energinet's forecasts are only used by models B and CB,
 # the British prices and the Viking auctions only by the trading test, and the models without
 # flow-based limits are made for days where JAO is late.
-NOT_NEEDED_FOR_LIVE = frozenset(
+OPTIONAL_TABLES = frozenset(
     {"Forecasts_Hour", "maxNetPos", "gb_prices", "viking_auctions"}
 )
 
